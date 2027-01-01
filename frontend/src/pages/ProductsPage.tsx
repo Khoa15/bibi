@@ -99,6 +99,7 @@ export function ProductsPage() {
                 {...control}
                 type="text"
                 data-testid="product-create-name"
+                readOnly={create.isPending}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
@@ -110,6 +111,7 @@ export function ProductsPage() {
                 {...control}
                 rows={3}
                 data-testid="product-create-description"
+                readOnly={create.isPending}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
@@ -121,6 +123,7 @@ export function ProductsPage() {
                 {...control}
                 type="text"
                 data-testid="product-create-url"
+                readOnly={create.isPending}
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
               />

@@ -165,3 +165,68 @@ test("chưa có fanpage nào thì tab Fanpage dẫn sang trang tạo fanpage", a
   await expect(page).toHaveURL(/\/fanpages$/);
   await expect(page.getByRole("heading", { level: 1, name: "Fanpage" })).toBeVisible();
 });
+
+test("hai sản phẩm cùng gắn một page: đang sửa mục tiêu ở sản phẩm này thì sang sản phẩm khác không mang chữ cũ", async ({ page }) => {
+  await createFanpage(page, "Fanpage chung", LINK);
+  await createProduct(page, "Sản phẩm X");
+  await page.getByTestId("product-tab-fanpages").click();
+  await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage chung" });
+  await page.getByTestId("link-add-goal").pressSequentially("Mục tiêu X");
+  await page.getByTestId("link-add-submit").click();
+  await expect(page.getByText("Mục tiêu X")).toBeVisible();
+
+  await createProduct(page, "Sản phẩm Y");
+  await page.getByTestId("product-tab-fanpages").click();
+  await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage chung" });
+  await page.getByTestId("link-add-goal").pressSequentially("Mục tiêu Y");
+  await page.getByTestId("link-add-submit").click();
+  await expect(page.getByText("Mục tiêu Y")).toBeVisible();
+
+  await page.getByTestId("nav-product").filter({ hasText: "Sản phẩm X" }).click();
+  await page.getByTestId("product-tab-fanpages").click();
+  await expect(page.getByText("Mục tiêu X")).toBeVisible();
+  await page.getByTestId("link-edit-open").click();
+  await retype(page, "link-edit-goal", "Chữ đang gõ cho X");
+
+  await page.getByTestId("nav-product").filter({ hasText: "Sản phẩm Y" }).click();
+  await page.getByTestId("product-tab-fanpages").click();
+  await expect(page.getByText("Mục tiêu Y")).toBeVisible();
+  await expect(page.getByTestId("link-edit-goal")).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByText("Mục tiêu Y")).toBeVisible();
+  await expect(page.getByTestId("link-edit-goal")).toHaveCount(0);
+});
+
+test("bấm đúp Gắn fanpage chỉ gắn một lần và không báo lỗi", async ({ page }) => {
+  await createFanpage(page, "Fanpage đúp", LINK);
+  await createProduct(page, "Sản phẩm đúp");
+  await page.getByTestId("product-tab-fanpages").click();
+  await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage đúp" });
+  await page.getByTestId("link-add-goal").pressSequentially("Mục tiêu một lần");
+  await page.getByTestId("link-add-submit").dblclick();
+
+  await expect(page.locator("li", { hasText: "Fanpage đúp" })).toHaveCount(1);
+  await expect(page.getByText("Mục tiêu một lần")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("gõ mục tiêu tiếp ngay sau khi gắn page đầu xong: chữ gõ không bị mất", async ({ page }) => {
+  await createFanpage(page, "Fanpage đầu", LINK);
+  await createFanpage(page, "Fanpage sau", "https://www.facebook.com/sau");
+  await createProduct(page, "Sản phẩm gắn liên tiếp");
+  await page.getByTestId("product-tab-fanpages").click();
+
+  await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage đầu" });
+  await page.getByTestId("link-add-goal").pressSequentially("Mục tiêu đầu");
+  await page.getByTestId("link-add-submit").click();
+
+  await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage sau" });
+  await page.getByTestId("link-add-goal").pressSequentially("Tư vấn trong inbox");
+  await page.getByTestId("link-add-submit").click();
+  await expect(page.locator("li", { hasText: "Fanpage sau" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator("li", { hasText: "Fanpage sau" })).toContainText("Mục tiêu: Tư vấn trong inbox");
+  await expect(page.locator("li", { hasText: "Fanpage đầu" })).toContainText("Mục tiêu: Mục tiêu đầu");
+});

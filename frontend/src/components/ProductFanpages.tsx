@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, messageOf, unwrap } from "../api/client";
 import type { components } from "../api/schema";
@@ -35,10 +35,9 @@ export function ProductFanpages() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>({ goal: "", audience: "" });
   const [removingId, setRemovingId] = useState<number | null>(null);
+  const addSending = useRef(false);
 
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["product", id, "fanpages"] });
-  };
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["product", id, "fanpages"] });
 
   const addLink = useMutation({
     mutationFn: (fanpageId: number) =>
@@ -50,7 +49,10 @@ export function ProductFanpages() {
       ),
     onSuccess: () => {
       setAddDraft({ goal: "", audience: "" });
-      refresh();
+      void refresh();
+    },
+    onSettled: () => {
+      addSending.current = false;
     },
     onError: (error) => focusFirstError("link-add", GOAL_ORDER, error),
   });
@@ -63,9 +65,9 @@ export function ProductFanpages() {
           body: editDraft,
         }),
       ),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await refresh();
       setEditingId(null);
-      refresh();
     },
     onError: (error) => focusFirstError("link-edit", GOAL_ORDER, error),
   });
@@ -77,10 +79,9 @@ export function ProductFanpages() {
           params: { path: { product_id: id, fanpage_id: fanpageId } },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ["fanpages"] })]);
       setRemovingId(null);
-      refresh();
-      void queryClient.invalidateQueries({ queryKey: ["fanpages"] });
     },
   });
 
@@ -127,7 +128,8 @@ export function ProductFanpages() {
 
   function submitAdd(event: FormEvent) {
     event.preventDefault();
-    if (chosen === undefined || addLink.isPending) return;
+    if (chosen === undefined || addSending.current || links.isFetching) return;
+    addSending.current = true;
     addLink.mutate(chosen.id);
   }
 
@@ -163,6 +165,7 @@ export function ProductFanpages() {
                             {...control}
                             rows={2}
                             data-testid="link-edit-goal"
+                            readOnly={editLink.isPending}
                             value={editDraft.goal}
                             onChange={(event) => setEditDraft({ ...editDraft, goal: event.target.value })}
                           />
@@ -174,6 +177,7 @@ export function ProductFanpages() {
                             {...control}
                             rows={2}
                             data-testid="link-edit-audience"
+                            readOnly={editLink.isPending}
                             value={editDraft.audience}
                             onChange={(event) => setEditDraft({ ...editDraft, audience: event.target.value })}
                           />
@@ -275,6 +279,7 @@ export function ProductFanpages() {
               <select
                 {...control}
                 data-testid="link-add-fanpage"
+                disabled={addLink.isPending}
                 value={chosen?.id}
                 onChange={(event) => setPick(Number(event.target.value))}
               >
@@ -292,6 +297,7 @@ export function ProductFanpages() {
                 {...control}
                 rows={2}
                 data-testid="link-add-goal"
+                readOnly={addLink.isPending}
                 value={addDraft.goal}
                 onChange={(event) => setAddDraft({ ...addDraft, goal: event.target.value })}
               />
@@ -303,6 +309,7 @@ export function ProductFanpages() {
                 {...control}
                 rows={2}
                 data-testid="link-add-audience"
+                readOnly={addLink.isPending}
                 value={addDraft.audience}
                 onChange={(event) => setAddDraft({ ...addDraft, audience: event.target.value })}
               />
@@ -310,7 +317,7 @@ export function ProductFanpages() {
           </FormField>
           <div className="actions">
             {addFailure?.message && <p role="alert">{addFailure.message}</p>}
-            <button type="submit" data-testid="link-add-submit" disabled={addLink.isPending}>
+            <button type="submit" data-testid="link-add-submit" disabled={addLink.isPending || links.isFetching}>
               Gắn fanpage
             </button>
           </div>

@@ -167,3 +167,27 @@ test("mã sản phẩm sai hoặc không tìm thấy có link về danh sách", 
   await page.goto("/products/999999");
   await expect(page.getByText("Không tìm thấy sản phẩm này.")).toBeVisible();
 });
+
+test("đang sửa sản phẩm này mà chuyển sang sản phẩm khác thì form không mang theo chữ cũ", async ({ page }) => {
+  await createProduct(page, "Sản phẩm A");
+  await createProduct(page, "Sản phẩm B");
+
+  await page.getByTestId("nav-product").filter({ hasText: "Sản phẩm A" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sản phẩm A" })).toBeVisible();
+  await page.getByTestId("product-edit").click();
+  await retype(page, "product-edit-name", "Chữ đang gõ cho A");
+
+  await page.getByTestId("nav-product").filter({ hasText: "Sản phẩm B" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sản phẩm B" })).toBeVisible();
+  await expect(page.getByTestId("product-edit-name")).toHaveCount(0);
+
+  await page.getByTestId("product-edit").click();
+  await expect(page.getByTestId("product-edit-name")).toHaveValue("Sản phẩm B");
+  await page.getByTestId("product-edit-cancel").click();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Sản phẩm B" })).toBeVisible();
+  await page.getByTestId("nav-product").filter({ hasText: "Sản phẩm A" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sản phẩm A" })).toBeVisible();
+  await expect(page.getByTestId("product-edit-name")).toHaveCount(0);
+});

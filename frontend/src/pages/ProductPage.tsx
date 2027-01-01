@@ -20,7 +20,7 @@ export function productQuery(id: number) {
 export function ProductPage() {
   const { id = "" } = useParams();
   if (!/^\d+$/.test(id)) return <Missing message="Mã sản phẩm không hợp lệ." />;
-  return <ProductView id={Number(id)} />;
+  return <ProductView key={id} id={Number(id)} />;
 }
 
 function Missing({ message }: { message: string }) {
@@ -43,17 +43,18 @@ function ProductView({ id }: { id: number }) {
   const [description, setDescription] = useState("");
   const [url, setUrl] = useState("");
 
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["products"] });
-    void queryClient.invalidateQueries({ queryKey: ["product", id] });
-  };
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["products"] }),
+      queryClient.invalidateQueries({ queryKey: ["product", id] }),
+    ]);
 
   const update = useMutation({
     mutationFn: (body: ProductUpdate) =>
       unwrap(api.PATCH("/api/products/{product_id}", { params: { path: { product_id: id } }, body })),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await refresh();
       setEditing(false);
-      refresh();
     },
     onError: (error) => focusFirstError("product-edit", EDIT_ORDER, error),
   });
@@ -132,6 +133,7 @@ function ProductView({ id }: { id: number }) {
                 {...control}
                 type="text"
                 data-testid="product-edit-name"
+                readOnly={update.isPending}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
@@ -143,6 +145,7 @@ function ProductView({ id }: { id: number }) {
                 {...control}
                 rows={3}
                 data-testid="product-edit-description"
+                readOnly={update.isPending}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
@@ -154,6 +157,7 @@ function ProductView({ id }: { id: number }) {
                 {...control}
                 type="text"
                 data-testid="product-edit-url"
+                readOnly={update.isPending}
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
               />

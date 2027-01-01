@@ -33,10 +33,11 @@ export function FanpagesPage() {
   });
 
   // Fanpage changes also show on product pages, so those are refreshed too.
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["fanpages"] });
-    void queryClient.invalidateQueries({ queryKey: ["product"] });
-  };
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["fanpages"] }),
+      queryClient.invalidateQueries({ queryKey: ["product"] }),
+    ]);
 
   // A ref, not isPending: the state lags one render, so a double click would send two requests.
   const sending = useRef(false);
@@ -61,9 +62,9 @@ export function FanpagesPage() {
   const save = useMutation({
     mutationFn: ({ id, body }: { id: number; body: FanpageUpdate }) =>
       unwrap(api.PATCH("/api/fanpages/{fanpage_id}", { params: { path: { fanpage_id: id } }, body })),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await refresh();
       setEditingId(null);
-      refresh();
     },
     onError: (error) => focusFirstError("fanpage-edit", FIELD_ORDER, error),
   });
@@ -154,6 +155,7 @@ export function FanpagesPage() {
                 {...control}
                 type="text"
                 data-testid="fanpage-create-name"
+                readOnly={create.isPending}
                 value={draft.name}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
@@ -165,6 +167,7 @@ export function FanpagesPage() {
                 {...control}
                 type="text"
                 data-testid="fanpage-create-url"
+                readOnly={create.isPending}
                 value={draft.url}
                 onChange={(event) => setDraft({ ...draft, url: event.target.value })}
               />
@@ -176,6 +179,7 @@ export function FanpagesPage() {
                 {...control}
                 rows={2}
                 data-testid="fanpage-create-notes"
+                readOnly={create.isPending}
                 value={draft.notes}
                 onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
               />
@@ -220,6 +224,7 @@ export function FanpagesPage() {
                           {...control}
                           type="text"
                           data-testid="fanpage-edit-name"
+                          readOnly={save.isPending}
                           value={editDraft.name}
                           onChange={(event) => setEditDraft({ ...editDraft, name: event.target.value })}
                         />
@@ -231,6 +236,7 @@ export function FanpagesPage() {
                           {...control}
                           type="text"
                           data-testid="fanpage-edit-url"
+                          readOnly={save.isPending}
                           value={editDraft.url}
                           onChange={(event) => setEditDraft({ ...editDraft, url: event.target.value })}
                         />
@@ -242,6 +248,7 @@ export function FanpagesPage() {
                           {...control}
                           rows={2}
                           data-testid="fanpage-edit-notes"
+                          readOnly={save.isPending}
                           value={editDraft.notes}
                           onChange={(event) => setEditDraft({ ...editDraft, notes: event.target.value })}
                         />
