@@ -210,7 +210,8 @@ api_types_check() {
 }
 
 test_all() {
-  start_db
+  # bibi_test is migrated by tests/conftest.py; the real database is never touched here.
+  db_server
   (cd "$ROOT/backend" && uv sync --quiet)
   if [ -f "$ROOT/frontend/package.json" ]; then
     (cd "$ROOT/frontend" && pnpm install --frozen-lockfile --silent)
