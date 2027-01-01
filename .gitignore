@@ -1,0 +1,10 @@
+.env
+storage/
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+test-results/
+playwright-report/
+dist/
+frontend/e2e/.record/
