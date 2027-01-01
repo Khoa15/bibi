@@ -113,16 +113,16 @@ class Trait(Strict):
 
 class Audience(Strict):
     description: ProfileText = ""
-    pains: ProfileList = Field(default_factory=list)
-    desires: ProfileList = Field(default_factory=list)
+    pains: ProfileList = []
+    desires: ProfileList = []
 
 
 class Voice(Strict):
     description: ProfileText = ""
     pronouns: ProfileText = ""
-    do: ProfileList = Field(default_factory=list)
-    dont: ProfileList = Field(default_factory=list)
-    samples: ProfileList = Field(default_factory=list)
+    do: ProfileList = []
+    dont: ProfileList = []
+    samples: ProfileList = []
 
 
 class Color(Strict):
@@ -132,14 +132,14 @@ class Color(Strict):
 
 class ProfileContent(Strict):
     summary: ProfileText = ""
-    audiences: list[Audience] = Field(default_factory=list, max_length=20)
-    differentiators: ProfileList = Field(default_factory=list)
-    personality: list[Trait] = Field(default_factory=list, max_length=5)
-    voice: Voice = Field(default_factory=Voice)
-    colors: list[Color] = Field(default_factory=list, max_length=20)
+    audiences: list[Audience] = Field(default=[], max_length=20)
+    differentiators: ProfileList = []
+    personality: list[Trait] = Field(default=[], max_length=5)
+    voice: Voice = Voice()
+    colors: list[Color] = Field(default=[], max_length=20)
     language: ProfileText = "vi"
-    prohibitions: ProfileList = Field(default_factory=list)
-    needs_confirmation: ProfileList = Field(default_factory=list)
+    prohibitions: ProfileList = []
+    needs_confirmation: ProfileList = []
 
 
 def missing_for_apply(content: ProfileContent) -> list[str]:

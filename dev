@@ -77,8 +77,18 @@ run_all() {
   wait
 }
 
+contract() {
+  (cd "$ROOT/backend" && uv run python -m bibi.export_openapi)
+  say "Đã ghi contracts/openapi.json."
+  if [ -f "$ROOT/frontend/package.json" ]; then
+    (cd "$ROOT/frontend" && pnpm exec openapi-typescript ../contracts/openapi.json -o src/api/schema.d.ts)
+    say "Đã sinh frontend/src/api/schema.d.ts."
+  fi
+}
+
 case "${1:-}" in
   "") run_all ;;
   db) start_db ;;
-  *) say "Cách dùng: ./dev [db]"; exit 2 ;;
+  contract) contract ;;
+  *) say "Cách dùng: ./dev [db|contract]"; exit 2 ;;
 esac

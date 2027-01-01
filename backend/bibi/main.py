@@ -126,9 +126,23 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
     return _error(500, "internal_error", "Có lỗi trong server Bibi", None)
 
 
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    403: {"model": ErrorResponse, "description": "Địa chỉ hoặc trang gọi không được phép"},
+    404: {"model": ErrorResponse, "description": "Không tìm thấy dữ liệu"},
+    409: {"model": ErrorResponse, "description": "Xung đột với dữ liệu hiện có"},
+    422: {"model": ErrorResponse, "description": "Dữ liệu gửi lên không hợp lệ"},
+    500: {"model": ErrorResponse, "description": "Lỗi không xử lý được trong server"},
+    503: {"model": ErrorResponse, "description": "Chưa kết nối được database"},
+}
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Bibi", separate_input_output_schemas=False)
+    app = FastAPI(
+        title="Bibi",
+        separate_input_output_schemas=False,
+        responses=ERROR_RESPONSES,
+    )
 
     app.include_router(health_router)
     for module in (products, profiles, fanpages, activity, mcp_config):

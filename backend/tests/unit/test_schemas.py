@@ -149,3 +149,12 @@ def test_profile_list_and_text_limits() -> None:
     with pytest.raises(ValidationError):
         ProfileContent(summary="a" * 5001)
     assert ProfileContent(summary="a" * 5000).summary == "a" * 5000
+
+
+def test_profile_defaults_are_not_shared_between_instances() -> None:
+    first, second = ProfileContent(), ProfileContent()
+    first.audiences.append(Audience(description="Nội trợ"))
+    first.voice.do.append("Xưng em")
+    assert second.audiences == []
+    assert second.voice.do == []
+    assert first.voice is not second.voice
