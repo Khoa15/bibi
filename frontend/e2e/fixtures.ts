@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test as base, type Frame, type Page, type TestInfo } from "@playwright/test";
+import { test as base, type Page, type TestInfo } from "@playwright/test";
 
 const E2E_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const RECORD_DIR = path.join(E2E_DIR, ".record");
@@ -18,21 +18,56 @@ type Fixtures = {
   page: Page;
 };
 
-// Runs inside the page. Only trusted events (made by a real user or by Playwright's input) are reported.
+// Runs inside the page, before the app's scripts. Reports trusted interactions, and every visible
+// button, link, input, select or textarea without a data-testid at the moment it appears in the DOM.
 function installRecorder(): void {
-  const host = window as unknown as { bibiRecord: (interaction: Interaction) => Promise<void> };
-  const report = (kind: string, event: Event): void => {
+  const host = window as unknown as {
+    bibiRecord: (interaction: { kind: string; testid: string }) => Promise<void>;
+    bibiProblem: (message: string) => Promise<void>;
+  };
+  const selector = "button, a[href], input:not([type='hidden']), select, textarea";
+  const reported = new WeakSet<Element>();
+
+  const recordTrusted = (kind: string, event: Event): void => {
     if (!event.isTrusted || !(event.target instanceof Element)) return;
     const owner = event.target.closest("[data-testid]");
     if (owner === null) return;
     void host.bibiRecord({ kind, testid: owner.getAttribute("data-testid") ?? "" });
   };
   for (const kind of ["click", "input", "change"]) {
-    document.addEventListener(kind, (event) => report(kind, event), true);
+    document.addEventListener(kind, (event) => recordTrusted(kind, event), true);
   }
+
+  const isVisible = (element: Element): boolean => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const check = (element: Element): void => {
+    if (reported.has(element) || element.hasAttribute("data-testid") || !isVisible(element)) return;
+    reported.add(element);
+    const label = (element.textContent ?? element.getAttribute("aria-label") ?? "").trim().slice(0, 40);
+    void host.bibiProblem(
+      `Phần tử tương tác thiếu data-testid: <${element.tagName.toLowerCase()}> "${label}" (${location.pathname})`,
+    );
+  };
+  const scan = (root: Element): void => {
+    if (root.matches(selector)) check(root);
+    for (const element of root.querySelectorAll(selector)) check(element);
+  };
+
+  // Checks run while the element is still in the DOM, so an element shown only for a moment is caught too.
+  new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node instanceof Element) scan(node);
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => scan(document.documentElement));
 }
 
-// Every visible button, link, input, select and textarea must carry its own data-testid.
+// Final check: every visible button, link, input, select and textarea must carry its own data-testid.
 async function checkTestIds(page: Page, problems: string[]): Promise<void> {
   const missing = await page.evaluate(() => {
     const selector = "button, a[href], input:not([type='hidden']), select, textarea";
@@ -45,19 +80,10 @@ async function checkTestIds(page: Page, problems: string[]): Promise<void> {
       .filter((element) => visible(element) && !element.hasAttribute("data-testid"))
       .map((element) => {
         const label = (element.textContent ?? element.getAttribute("aria-label") ?? "").trim().slice(0, 40);
-        return `<${element.tagName.toLowerCase()}> "${label}" (${location.pathname})`;
+        return `Phần tử tương tác thiếu data-testid: <${element.tagName.toLowerCase()}> "${label}" (${location.pathname})`;
       });
   });
-  for (const item of missing) problems.push(`Phần tử tương tác thiếu data-testid: ${item}`);
-}
-
-async function checkAfterNavigation(page: Page, problems: string[]): Promise<void> {
-  try {
-    await page.waitForLoadState("load");
-    await checkTestIds(page, problems);
-  } catch {
-    // The page moved on before this check ran. The next navigation or the final check covers it.
-  }
+  problems.push(...missing);
 }
 
 function saveInteractions(testInfo: TestInfo, interactions: Interaction[]): void {
@@ -82,28 +108,26 @@ export const test = base.extend<Fixtures>({
   page: async ({ page }, use, testInfo) => {
     const interactions: Interaction[] = [];
     const problems: string[] = [];
-    const navigationChecks: Promise<void>[] = [];
 
     await page.exposeBinding("bibiRecord", (_source, interaction: Interaction) => {
       interactions.push(interaction);
+    });
+    await page.exposeBinding("bibiProblem", (_source, message: string) => {
+      problems.push(message);
     });
     await page.addInitScript(installRecorder);
     page.on("pageerror", (error) => problems.push(`Lỗi trên trang: ${error.message}`));
     page.on("response", (response) => {
       if (response.status() >= 500) problems.push(`Phản hồi ${response.status()} từ ${response.url()}`);
     });
-    page.on("framenavigated", (frame: Frame) => {
-      if (frame === page.mainFrame()) navigationChecks.push(checkAfterNavigation(page, problems));
-    });
 
     await use(page);
 
-    await Promise.all(navigationChecks);
     await checkTestIds(page, problems);
-    // One round trip so the last recorded events reach Node before the file is written.
+    // One round trip so the last recorded events and problems reach Node before the file is written.
     await page.evaluate(() => undefined);
     saveInteractions(testInfo, interactions);
-    if (problems.length > 0) throw new Error(problems.join("\n"));
+    if (problems.length > 0) throw new Error([...new Set(problems)].join("\n"));
   },
 });
 

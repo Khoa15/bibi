@@ -40,7 +40,7 @@ GRANT ALL PRIVILEGES ON bibi_e2e.* TO 'bibi'@'%';
 SQL
 }
 
-# Migrates the database named by BIBI_DB_NAME (default bibi). Run plain ./dev only with BIBI_DB_NAME=bibi_e2e.
+# Migrates the database named by BIBI_DB_NAME (default bibi).
 start_db() {
   db_server
   (cd "$ROOT/backend" && uv run alembic upgrade head)

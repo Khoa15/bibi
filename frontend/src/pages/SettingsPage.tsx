@@ -26,8 +26,9 @@ export function SettingsPage() {
       <h1>Cài đặt</h1>
       <h2>Kết nối Claude qua MCP</h2>
       <p>
-        Thêm đoạn cấu hình dưới đây vào Claude Code hoặc Claude Desktop để Claude đọc được sản phẩm và nhật ký của
-        Bibi. Sau khi thêm, khởi động lại Claude.
+        Thêm đoạn cấu hình dưới đây vào Claude Code hoặc Claude Desktop. Sau đó Claude đọc được sản phẩm, hồ sơ và
+        fanpage, tạo sản phẩm hoặc fanpage mới, và đề xuất hồ sơ nháp; chỉ bạn mới áp dụng được nháp. Sau khi thêm,
+        khởi động lại Claude.
       </p>
       {config.isPending && <p role="status">Đang tải cấu hình…</p>}
       {config.isError && <p role="alert">{messageOf(config.error)}</p>}
