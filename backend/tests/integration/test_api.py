@@ -5,6 +5,10 @@ import time
 from pathlib import Path
 
 import httpx
+from sqlalchemy import select
+
+from bibi.db import get_engine
+from bibi.models import Product
 
 COMPLETE_CONTENT = {
     "summary": "Nồi chiên không dầu cho gia đình",
@@ -225,3 +229,40 @@ def test_database_down_returns_503(start_server) -> None:
                 "details": None,
             }
             assert elapsed < 10, path
+
+
+def test_silent_database_returns_503(start_server) -> None:
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    try:
+        silent_port = listener.getsockname()[1]
+        with start_server({"BIBI_DB_PORT": str(silent_port)}) as base_url, httpx.Client(
+            base_url=base_url, timeout=15
+        ) as client:
+            started = time.monotonic()
+            response = client.get("/api/health")
+            elapsed = time.monotonic() - started
+            assert response.status_code == 503
+            assert response.json()["code"] == "database_unavailable"
+            assert elapsed < 15
+    finally:
+        listener.close()
+
+
+def test_lock_wait_reports_busy(api: httpx.Client) -> None:
+    product = _create_product(api)
+    url = f"/api/products/{product['id']}"
+    with get_engine().connect() as holder:
+        holder.begin()
+        holder.execute(
+            select(Product).where(Product.id == product["id"]).with_for_update()
+        )
+        busy = api.patch(url, json={"name": "Đổi tên"})
+        assert busy.status_code == 503
+        assert busy.json()["code"] == "database_busy"
+        holder.rollback()
+
+    done = api.patch(url, json={"name": "Đổi tên"})
+    assert done.status_code == 200
+    assert done.json()["name"] == "Đổi tên"

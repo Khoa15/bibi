@@ -236,5 +236,5 @@ def test_writing_one_product_does_not_block_another() -> None:
         writer.rollback()
         writer.close()
         other.rollback()
-        other.execute(text("SET SESSION innodb_lock_wait_timeout = DEFAULT"))
+        other.execute(text("SET SESSION innodb_lock_wait_timeout = 3"))
         other.close()

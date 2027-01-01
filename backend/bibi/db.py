@@ -14,7 +14,13 @@ def get_engine() -> Engine:
     return create_engine(
         get_settings().database_url(),
         pool_pre_ping=True,
-        connect_args={"connect_timeout": 5},
+        # Timeouts on every socket phase, and a lock wait shorter than read_timeout, so a silent or busy database ends as a known error.
+        connect_args={
+            "connect_timeout": 5,
+            "read_timeout": 5,
+            "write_timeout": 5,
+            "init_command": "SET SESSION innodb_lock_wait_timeout = 3",
+        },
         isolation_level="READ COMMITTED",
     )
 
