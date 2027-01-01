@@ -11,33 +11,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from bibi.api import activity, fanpages, health_router, mcp_config, products, profiles
 from bibi.config import get_settings
-from bibi.errors import AppError, from_db_error
+from bibi.errors import AppError, from_db_error, validation_error
 from bibi.schemas import ErrorResponse
 
 logger = logging.getLogger(__name__)
 
 ALLOWED_HOSTNAMES = frozenset({"127.0.0.1", "localhost"})
-
-VALUE_ERROR_PREFIX = "Value error, "
-FIELD_MESSAGES = {
-    "missing": "Thiếu trường này",
-    "string_type": "Phải là chữ",
-    "int_type": "Phải là số nguyên",
-    "int_parsing": "Phải là số nguyên",
-    "bool_type": "Phải là đúng hoặc sai",
-    "list_type": "Phải là danh sách",
-    "dict_type": "Phải là đối tượng",
-    "model_type": "Phải là đối tượng",
-    "model_attributes_type": "Phải là đối tượng",
-    "extra_forbidden": "Trường này không được phép",
-    "greater_than_equal": "Giá trị quá nhỏ",
-    "less_than_equal": "Giá trị quá lớn",
-    "too_long": "Quá nhiều mục",
-    "string_too_long": "Quá dài",
-    "literal_error": "Giá trị không được hỗ trợ",
-    "json_invalid": "JSON không hợp lệ",
-}
-FALLBACK_FIELD_MESSAGE = "Giá trị không hợp lệ"
 
 
 def _error(status: int, code: str, message: str, details: dict[str, Any] | None) -> JSONResponse:
@@ -78,27 +57,12 @@ class HostOriginGuard:
         await self.app(scope, receive, send)
 
 
-def _field_path(error: dict[str, Any]) -> str:
-    if error["type"] == "json_invalid":
-        return "body"
-    return ".".join(str(part) for part in error["loc"][1:]) or "body"
-
-
-def _field_message(error: dict[str, Any]) -> str:
-    if error["type"] == "value_error":
-        return error["msg"].removeprefix(VALUE_ERROR_PREFIX)
-    return FIELD_MESSAGES.get(error["type"], FALLBACK_FIELD_MESSAGE)
-
-
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return _error(exc.status, exc.code, exc.message, exc.details)
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    fields: dict[str, str] = {}
-    for error in exc.errors():
-        fields.setdefault(_field_path(error), _field_message(error))
-    return _error(422, "validation_error", "Dữ liệu gửi lên không hợp lệ", {"fields": fields})
+    return await app_error_handler(request, validation_error(exc.errors(), drop_location=True))
 
 
 async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
