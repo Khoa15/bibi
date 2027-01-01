@@ -3,9 +3,10 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from bibi.db import session_scope
+from bibi.db import get_engine, session_scope
 from bibi.errors import AppError
 from bibi.schemas import Audience, ProductCreate, ProfileContent, Voice
 from bibi.services import products, profiles
@@ -218,3 +219,22 @@ def test_two_threads_applying() -> None:
     with session_scope() as session:
         history = profiles.versions(session, product_id)
         assert [(item.version, item.status) for item in history] == [(1, "active")]
+
+
+def test_writing_one_product_does_not_block_another() -> None:
+    with session_scope() as setup:
+        older = make_product(setup)
+        newer = make_product(setup)
+
+    writer = Session(get_engine())
+    other = Session(get_engine())
+    try:
+        profiles.save_draft(writer, newer, complete(), 0, "user")
+        other.execute(text("SET SESSION innodb_lock_wait_timeout = 1"))
+        profiles.save_draft(other, older, complete(), 0, "mcp")
+    finally:
+        writer.rollback()
+        writer.close()
+        other.rollback()
+        other.execute(text("SET SESSION innodb_lock_wait_timeout = DEFAULT"))
+        other.close()

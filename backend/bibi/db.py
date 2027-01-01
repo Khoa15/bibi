@@ -10,10 +10,12 @@ from bibi.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
+    # READ COMMITTED: under MySQL's REPEATABLE READ, FOR UPDATE reads of missing rows take gap locks that block other products.
     return create_engine(
         get_settings().database_url(),
         pool_pre_ping=True,
         connect_args={"connect_timeout": 5},
+        isolation_level="READ COMMITTED",
     )
 
 

@@ -1,6 +1,8 @@
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from bibi.db import get_engine, session_scope
 from bibi.errors import AppError
 from bibi.schemas import FanpageCreate, FanpageUpdate, LinkInput, ProductCreate
 from bibi.services import fanpages, products
@@ -124,3 +126,28 @@ def test_remove_missing_link_not_found(session: Session) -> None:
         fanpages.remove_link(session, product_id, page, "user")
     assert info.value.code == "not_found"
     assert info.value.details == {"entity": "link", "id": page}
+
+
+def test_linking_one_product_does_not_block_another() -> None:
+    with session_scope() as setup:
+        older = products.create(setup, ProductCreate(name="Nồi cũ"), "user").id
+        newer = products.create(setup, ProductCreate(name="Nồi mới"), "user").id
+        page_a = fanpages.create(
+            setup, FanpageCreate(name="Trang A", url="https://facebook.com/a"), "user"
+        ).id
+        page_b = fanpages.create(
+            setup, FanpageCreate(name="Trang B", url="https://facebook.com/b"), "user"
+        ).id
+
+    writer = Session(get_engine())
+    other = Session(get_engine())
+    try:
+        fanpages.save_link(writer, newer, page_a, LinkInput(goal="Bán hàng"), "user")
+        other.execute(text("SET SESSION innodb_lock_wait_timeout = 1"))
+        fanpages.save_link(other, older, page_b, LinkInput(goal="Bán hàng"), "mcp")
+    finally:
+        writer.rollback()
+        writer.close()
+        other.rollback()
+        other.execute(text("SET SESSION innodb_lock_wait_timeout = DEFAULT"))
+        other.close()
