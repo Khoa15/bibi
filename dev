@@ -86,9 +86,129 @@ contract() {
   fi
 }
 
+MOCK_PATTERN='unittest\.mock|MagicMock|monkeypatch|pytest_mock|dependency_overrides|msw|page\.route|faker|sqlite|mockData'
+
+check_no_mock() {
+  local existing="" dir files f rc out hits=0
+  for dir in backend frontend; do
+    if [ -d "$ROOT/$dir" ]; then existing="$existing $dir"; fi
+  done
+  files=""
+  if [ -n "$existing" ]; then
+    files="$(git ls-files --cached --others --exclude-standard -- $existing)" \
+      || { say "Không liệt kê được file bằng git."; return 1; }
+  fi
+  while IFS= read -r f; do
+    case "$f" in
+      "" | uv.lock | */uv.lock | pnpm-lock.yaml | */pnpm-lock.yaml | frontend/src/api/schema.d.ts) continue ;;
+    esac
+    [ -f "$f" ] || continue
+    rc=0
+    out="$(grep -I -i -n -H -E "$MOCK_PATTERN" -- "$f")" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      printf '%s\n' "$out"
+      hits=1
+    elif [ "$rc" -ne 1 ]; then
+      say "Không quét được $f (grep lỗi, mã $rc)."
+      return 1
+    fi
+  done <<< "$files"
+  if [ "$hits" -eq 1 ]; then
+    say "Có mock trong mã. Hãy bỏ các dòng trên, chỉ dùng dữ liệu thật."
+    return 1
+  fi
+  say "Không tìm thấy mock nào trong backend/ và frontend/."
+}
+
+# pytest must pass, and its summary line must not mention skipped, xfailed or deselected tests
+run_pytest() {
+  local target="$1" out rc=0 summary
+  out="$(cd "$ROOT/backend" && uv run pytest "$target" 2>&1)" || rc=$?
+  printf '%s\n' "$out"
+  [ "$rc" -eq 0 ] || return "$rc"
+  summary="$(printf '%s\n' "$out" | grep -E ' in [0-9.]+s' | tail -n 1)"
+  if [ -z "$summary" ]; then
+    say "Không thấy dòng tổng kết của pytest."
+    return 1
+  fi
+  if printf '%s\n' "$summary" | grep -Eq 'skipped|xfailed|deselected'; then
+    say "Có test bị skip, xfail hoặc deselect: $summary"
+    return 1
+  fi
+}
+
+cleanup_tests() {
+  local pid
+  for pid in "${JOB_PIDS[@]:-}"; do
+    [ -n "$pid" ] && kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+  [ -z "${TEST_DIR:-}" ] || rm -rf "$TEST_DIR"
+}
+
+# each job gets its own process group (job control), so cleanup can stop its whole tree
+start_job() {
+  local name="$1"
+  shift
+  (
+    set +e
+    local begin rc
+    begin="$(date +%s)"
+    "$@" >"$TEST_DIR/$name.log" 2>&1
+    rc=$?
+    printf '%s\n' "$rc" >"$TEST_DIR/$name.rc"
+    printf '%s\n' "$(( $(date +%s) - begin ))" >"$TEST_DIR/$name.time"
+  ) &
+  JOB_PIDS+=("$!")
+  JOB_NAMES+=("$name")
+}
+
+test_all() {
+  start_db
+  (cd "$ROOT/backend" && uv sync --quiet)
+  TEST_DIR="$(mktemp -d)"
+  JOB_PIDS=()
+  JOB_NAMES=()
+  trap cleanup_tests EXIT
+  trap 'exit 130' INT TERM
+
+  set -m
+  start_job unit run_pytest tests/unit
+  # integration tests share one database, so they run as a single job
+  start_job integration run_pytest tests/integration
+  start_job check-no-mock check_no_mock
+  set +m
+  wait 2>/dev/null || true
+
+  local failed=0 name rc secs result
+  for name in "${JOB_NAMES[@]}"; do
+    rc="$(cat "$TEST_DIR/$name.rc" 2>/dev/null || true)"
+    secs="$(cat "$TEST_DIR/$name.time" 2>/dev/null || true)"
+    if [ "$rc" = "0" ]; then
+      result="ĐẠT"
+    else
+      result="HỎNG"
+      failed=1
+    fi
+    printf '\n=== %s: %s (%s giây)\n' "$name" "$result" "${secs:-?}"
+    if [ "$rc" = "0" ]; then
+      tail -n 5 "$TEST_DIR/$name.log"
+    else
+      cat "$TEST_DIR/$name.log" 2>/dev/null || say "Không có log."
+    fi
+  done
+  if [ "$failed" -ne 0 ]; then
+    say "Có job thất bại."
+    exit 1
+  fi
+  say "Tất cả job đạt."
+}
+
 case "${1:-}" in
   "") run_all ;;
   db) start_db ;;
   contract) contract ;;
-  *) say "Cách dùng: ./dev [db|contract]"; exit 2 ;;
+  test) test_all ;;
+  check-no-mock) check_no_mock ;;
+  *) say "Cách dùng: ./dev [db|contract|test|check-no-mock]"; exit 2 ;;
 esac
