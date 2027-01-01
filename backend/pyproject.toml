@@ -17,6 +17,7 @@ dependencies = [
 dev = [
     "pytest",
     "httpx",
+    "pillow",
 ]
 
 [tool.uv]
