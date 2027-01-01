@@ -25,7 +25,7 @@ ensure_env() {
   chmod 600 "$ROOT/.env"
 }
 
-start_db() {
+db_server() {
   need_docker
   ensure_env
   docker compose -f "$ROOT/compose.yaml" up -d --wait
@@ -38,8 +38,44 @@ GRANT ALL PRIVILEGES ON bibi.* TO 'bibi'@'%';
 GRANT ALL PRIVILEGES ON bibi_test.* TO 'bibi'@'%';
 GRANT ALL PRIVILEGES ON bibi_e2e.* TO 'bibi'@'%';
 SQL
+}
+
+# Migrates the database named by BIBI_DB_NAME (default bibi). Run plain ./dev only with BIBI_DB_NAME=bibi_e2e.
+start_db() {
+  db_server
   (cd "$ROOT/backend" && uv run alembic upgrade head)
   say "Database sẵn sàng: bibi, bibi_test, bibi_e2e."
+}
+
+# e2e starts from an empty database, so it never migrates bibi itself.
+recreate_e2e_db() {
+  docker compose -f "$ROOT/compose.yaml" exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' <<'SQL'
+DROP DATABASE IF EXISTS bibi_e2e;
+CREATE DATABASE bibi_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+SQL
+  (cd "$ROOT/backend" && BIBI_DB_NAME=bibi_e2e uv run alembic upgrade head)
+}
+
+web_deps() {
+  if [ ! -d "$ROOT/frontend/node_modules" ]; then
+    (cd "$ROOT/frontend" && pnpm install --frozen-lockfile)
+  fi
+  # Playwright skips builds that are already installed, so this is quick when Chromium is present
+  (cd "$ROOT/frontend" && pnpm exec playwright install chromium)
+}
+
+# Without arguments the whole suite runs, and the coverage check at the end is enforced.
+run_e2e() {
+  db_server
+  recreate_e2e_db
+  web_deps
+  local full=0 rc=0
+  if [ "$#" -eq 0 ]; then
+    full=1
+    rm -rf "$ROOT/frontend/e2e/.record"
+  fi
+  (cd "$ROOT/frontend" && BIBI_E2E_FULL="$full" pnpm exec playwright test "$@") || rc=$?
+  return "$rc"
 }
 
 run_all() {
@@ -163,9 +199,22 @@ start_job() {
   JOB_NAMES+=("$name")
 }
 
+web_typecheck() {
+  (cd "$ROOT/frontend" && pnpm typecheck)
+}
+
+# Generates the API types into a temporary file and compares them with the committed one.
+api_types_check() {
+  (cd "$ROOT/frontend" && pnpm exec openapi-typescript ../contracts/openapi.json -o "$TEST_DIR/schema.d.ts")
+  diff -u "$ROOT/frontend/src/api/schema.d.ts" "$TEST_DIR/schema.d.ts"
+}
+
 test_all() {
   start_db
   (cd "$ROOT/backend" && uv sync --quiet)
+  if [ -f "$ROOT/frontend/package.json" ]; then
+    (cd "$ROOT/frontend" && pnpm install --frozen-lockfile --silent)
+  fi
   TEST_DIR="$(mktemp -d)"
   JOB_PIDS=()
   JOB_NAMES=()
@@ -177,6 +226,10 @@ test_all() {
   # integration tests share one database, so they run as a single job
   start_job integration run_pytest tests/integration
   start_job check-no-mock check_no_mock
+  if [ -f "$ROOT/frontend/package.json" ]; then
+    start_job typecheck web_typecheck
+    start_job api-types api_types_check
+  fi
   set +m
   wait 2>/dev/null || true
 
@@ -210,5 +263,6 @@ case "${1:-}" in
   contract) contract ;;
   test) test_all ;;
   check-no-mock) check_no_mock ;;
-  *) say "Cách dùng: ./dev [db|contract|test|check-no-mock]"; exit 2 ;;
+  e2e) run_e2e "${@:2}" ;;
+  *) say "Cách dùng: ./dev [db|contract|test|check-no-mock|e2e [tham số của playwright]]"; exit 2 ;;
 esac

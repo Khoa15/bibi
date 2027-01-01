@@ -6,7 +6,7 @@ Bibi là ứng dụng chạy trên máy bạn để quản lý sản phẩm, h�
 
 - Docker hoặc OrbStack, để chạy MySQL.
 - uv, để chạy backend Python.
-- Node và pnpm: chỉ cần khi phần website đã được làm xong. Hiện chưa cần.
+- Node 26 và pnpm 11, để chạy website và các test giao diện.
 
 ## Chạy và dừng
 
@@ -26,10 +26,9 @@ docker compose -f compose.yaml stop
 
 ## Địa chỉ
 
+- Website: http://127.0.0.1:5173
 - Trang API và thử API: http://127.0.0.1:8000/docs
 - MySQL: 127.0.0.1, cổng 3307, user `bibi`. Mật khẩu nằm trong file `.env`.
-
-Website chưa có. Hiện tại, địa chỉ trên là trang API docs.
 
 ## Nối Claude
 
@@ -58,10 +57,11 @@ Sau đó khởi động lại Claude Desktop.
 
 ## Lệnh ./dev
 
-- `./dev`: chạy MySQL, cập nhật bảng dữ liệu rồi chạy API.
+- `./dev`: chạy MySQL, cập nhật bảng dữ liệu rồi chạy API và website.
 - `./dev db`: chỉ chạy MySQL và cập nhật bảng dữ liệu.
-- `./dev contract`: ghi lại `contracts/openapi.json` từ API.
-- `./dev test`: chạy test đơn vị, test tích hợp và kiểm tra không có mock. Chạy xong in kết quả từng phần; phần nào hỏng thì lệnh thoát với mã lỗi.
+- `./dev contract`: ghi lại `contracts/openapi.json` từ API, rồi sinh lại kiểu dữ liệu cho website.
+- `./dev test`: chạy test đơn vị, test tích hợp, kiểm tra kiểu TypeScript, kiểm tra kiểu API khớp hợp đồng và kiểm tra không có mock. Chạy xong in kết quả từng phần; phần nào hỏng thì lệnh thoát với mã lỗi.
+- `./dev e2e`: chạy test giao diện bằng Playwright với API và website thật. Lệnh xóa và tạo lại database `bibi_e2e` mỗi lần chạy, không đụng tới `bibi`. Không thêm tham số thì chạy cả bộ và kiểm tra mọi nút đã được bấm; thêm tham số thì chạy các test được chọn, ví dụ `./dev e2e shell.spec.ts`.
 - `./dev check-no-mock`: chỉ kiểm tra không có mock trong `backend/` và `frontend/`.
 
 ## Dữ liệu
