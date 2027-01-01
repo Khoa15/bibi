@@ -158,3 +158,9 @@ def test_profile_defaults_are_not_shared_between_instances() -> None:
     assert second.audiences == []
     assert second.voice.do == []
     assert first.voice is not second.voice
+
+
+def test_malformed_url_gets_vietnamese_message() -> None:
+    with pytest.raises(ValidationError, match="URL phải bắt đầu bằng http:// hoặc https:// và có tên miền") as info:
+        ProductCreate(name="Sản phẩm", url="http://[")
+    assert "Invalid" not in str(info.value)

@@ -26,7 +26,7 @@ const DESCRIPTIONS: Record<string, (details: Details) => string> = {
   "fanpage.update": (d) => `sửa fanpage "${field(d, "name")}"`,
   "fanpage.archive": (d) => `lưu trữ fanpage "${field(d, "name")}"`,
   "fanpage.restore": (d) => `khôi phục fanpage "${field(d, "name")}"`,
-  "link.save": (d) => `gắn fanpage "${field(d, "fanpage_name")}" vào sản phẩm "${field(d, "name")}"`,
+  "link.save": (d) => `lưu mục tiêu của fanpage "${field(d, "fanpage_name")}" cho sản phẩm "${field(d, "name")}"`,
   "link.remove": (d) => `bỏ fanpage "${field(d, "fanpage_name")}" khỏi sản phẩm "${field(d, "name")}"`,
 };
 
@@ -53,11 +53,16 @@ export function ActivityPage() {
     );
   }
 
-  if (activity.isError) {
+  // A failed background load keeps the rows already shown; the error sits above them.
+  const failure = activity.isError ? (
+    <LoadError message={messageOf(activity.error)} onRetry={() => void activity.refetch()} />
+  ) : null;
+
+  if (activity.data === undefined) {
     return (
       <section>
         <h1>Nhật ký</h1>
-        <LoadError message={messageOf(activity.error)} onRetry={() => void activity.refetch()} />
+        {failure}
       </section>
     );
   }
@@ -67,6 +72,7 @@ export function ActivityPage() {
   return (
     <section>
       <h1>Nhật ký</h1>
+      {failure}
       {items.length === 0 ? (
         <p>Chưa có hoạt động nào.</p>
       ) : (

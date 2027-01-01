@@ -18,16 +18,17 @@ export function ProfileHistory() {
     queryFn: () => unwrap(api.GET("/api/products/{product_id}/profile/versions", { params: { path: { product_id: id } } })),
   });
 
-  if (versions.isError) {
-    return <LoadError message={messageOf(versions.error)} onRetry={() => void versions.refetch()} />;
-  }
+  const failure = versions.isError ? (
+    <LoadError message={messageOf(versions.error)} onRetry={() => void versions.refetch()} />
+  ) : null;
   if (versions.data === undefined) {
-    return <p role="status">Đang tải phiên bản…</p>;
+    return failure ?? <p role="status">Đang tải phiên bản…</p>;
   }
 
   const items = versions.data;
   return (
     <section className="profile-history">
+      {failure}
       {notice !== null && (
         <p role={notice.failed ? "alert" : "status"}>{notice.text}</p>
       )}

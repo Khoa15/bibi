@@ -107,7 +107,7 @@ def from_db_error(exc: DBAPIError) -> AppError:
     ):
         return AppError(
             "database_unavailable",
-            "Chưa kết nối được database, hãy bật lại bằng ./dev",
+            "Chưa kết nối được database, hãy bật lại bằng ./dev db",
             503,
         )
     return AppError("internal_error", "Có lỗi trong server Bibi", 500)

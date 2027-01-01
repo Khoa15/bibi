@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { setTable } from "./dbfault";
 import { openSession } from "./mcp";
 
 const PAGE_SIZE = 50;
@@ -65,4 +66,41 @@ test("nhật ký phân biệt Bạn và Claude, nút Xem thêm tải tiếp khô
   } finally {
     await session.close();
   }
+});
+
+test.describe("Xem thêm lỗi giữa chừng", () => {
+  test.use({ allowedServerErrors: [500] });
+
+  test("lỗi khi Xem thêm giữ các dòng đã có; Thử lại tải đủ, không trùng dòng", async ({ page }) => {
+    const session = await openSession();
+    try {
+      for (let i = 1; i <= PAGE_SIZE + 1; i += 1) {
+        await session.call("create_product", { name: `Dòng ${i}` });
+      }
+    } finally {
+      await session.close();
+    }
+
+    await page.goto("/activity");
+    await expect(page.locator("li.activity-row")).toHaveCount(PAGE_SIZE);
+
+    setTable("activity_log", "hide");
+    try {
+      await page.getByTestId("activity-load-more").click();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.locator("li.activity-row")).toHaveCount(PAGE_SIZE);
+      await expect(page.getByTestId("activity-load-more")).toBeVisible();
+    } finally {
+      setTable("activity_log", "show");
+    }
+
+    await page.getByTestId("load-retry").click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator("li.activity-row")).toHaveCount(PAGE_SIZE);
+    await page.getByTestId("activity-load-more").click();
+    await expect(page.getByTestId("activity-load-more")).toHaveCount(0);
+    const texts = (await shownRows(page)).map((row) => row.text);
+    expect(texts).toHaveLength(PAGE_SIZE + 1);
+    expect(new Set(texts).size).toBe(PAGE_SIZE + 1);
+  });
 });

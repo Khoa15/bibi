@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from bibi.db import get_engine, session_scope
 from bibi.errors import AppError
 from bibi.schemas import Audience, ProductCreate, ProfileContent, Voice
-from bibi.services import products, profiles
+from bibi.services import activity, products, profiles
 
 
 def complete(summary: str = "Bán đồ gia dụng") -> ProfileContent:
@@ -147,7 +147,7 @@ def test_restore_creates_new_version_and_keeps_draft(session: Session) -> None:
     restored = profiles.restore_version(session, product_id, 1, "mcp")
     assert restored.version == 3
     assert restored.status == "active"
-    assert restored.source == "mcp"
+    assert restored.source == "user"
     assert restored.revision == 1
     assert restored.content.summary == "Bản 1"
 
@@ -238,3 +238,18 @@ def test_writing_one_product_does_not_block_another() -> None:
         other.rollback()
         other.execute(text("SET SESSION innodb_lock_wait_timeout = 3"))
         other.close()
+
+
+def test_restored_version_keeps_its_source_and_restore_logs_actor(session: Session) -> None:
+    product_id = make_product(session)
+    profiles.save_draft(session, product_id, complete("Claude viết"), 0, "mcp")
+    profiles.apply_draft(session, product_id, 1, "user")
+    second_draft = profiles.save_draft(session, product_id, complete("Bạn viết"), 0, "user")
+    profiles.apply_draft(session, product_id, second_draft.revision, "user")
+
+    restored = profiles.restore_version(session, product_id, 1, "user")
+    assert restored.version == 3
+    assert restored.source == "mcp"
+
+    latest = activity.list_page(session, limit=1).items[0]
+    assert (latest.action, latest.actor) == ("profile.restore", "user")

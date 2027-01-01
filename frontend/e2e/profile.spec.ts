@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { callTool } from "./mcp";
-import { setProductsTable } from "./dbfault";
+import { setTable } from "./dbfault";
 
 const SUMMARY = "App học từ vựng giúp bạn nhớ từ mới mỗi ngày.";
 const LABEL_EMPTY = "Chưa có hồ sơ";
@@ -434,13 +434,13 @@ test.describe("sản phẩm lỗi tải giữa lúc đang soạn", () => {
     await createProduct(page, "Mất kết nối");
     await typeIn(page, "profile-summary", "Chữ chưa lưu khi mất kết nối");
 
-    setProductsTable("hide");
+    setTable("products", "hide");
     try {
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
       await expect(page.getByTestId("load-retry").first()).toBeVisible();
       await expect(page.getByTestId("profile-summary")).toHaveValue("Chữ chưa lưu khi mất kết nối");
     } finally {
-      setProductsTable("show");
+      setTable("products", "show");
     }
 
     await expect(async () => {

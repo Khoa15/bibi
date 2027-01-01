@@ -185,7 +185,7 @@ def restore_version(session: Session, product_id: int, version: int, actor: Acto
         status=ProfileStatus.ACTIVE,
         content=copy.deepcopy(target.content),
         revision=target.revision,
-        source=Source(actor),
+        source=target.source,
         applied_at=utcnow(),
     )
     session.add(restored)

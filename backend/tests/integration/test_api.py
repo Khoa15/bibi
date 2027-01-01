@@ -225,7 +225,7 @@ def test_database_down_returns_503(start_server) -> None:
             assert response.status_code == 503, path
             assert response.json() == {
                 "code": "database_unavailable",
-                "message": "Chưa kết nối được database, hãy bật lại bằng ./dev",
+                "message": "Chưa kết nối được database, hãy bật lại bằng ./dev db",
                 "details": None,
             }
             assert elapsed < 10, path

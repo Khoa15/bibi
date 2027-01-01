@@ -20,7 +20,7 @@ def test_lock_conflicts_are_busy(code: int) -> None:
 def test_connection_errors_are_unavailable(code: int) -> None:
     error = from_db_error(OperationalError("SELECT 1", {}, _driver_error(code)))
     assert (error.status, error.code) == (503, "database_unavailable")
-    assert error.message == "Chưa kết nối được database, hãy bật lại bằng ./dev"
+    assert error.message == "Chưa kết nối được database, hãy bật lại bằng ./dev db"
 
 
 def test_driver_interface_error_is_unavailable() -> None:

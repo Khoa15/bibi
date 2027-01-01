@@ -56,9 +56,14 @@ def _check_url(value: str | None) -> str | None:
         raise ValueError("URL tối đa 2048 ký tự")
     if any(char.isspace() for char in value):
         raise ValueError("URL không được chứa khoảng trắng")
-    parts = urlsplit(value)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("URL phải bắt đầu bằng http:// hoặc https:// và có tên miền")
+    message = "URL phải bắt đầu bằng http:// hoặc https:// và có tên miền"
+    try:
+        parts = urlsplit(value)
+        hostname = parts.hostname
+    except ValueError:
+        raise ValueError(message) from None
+    if parts.scheme not in ("http", "https") or not hostname:
+        raise ValueError(message)
     return value
 
 

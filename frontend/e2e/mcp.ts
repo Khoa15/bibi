@@ -25,7 +25,12 @@ export async function openSession(): Promise<McpSession> {
     env,
   });
   const client = new Client({ name: "bibi-e2e", version: "0.0.0" });
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    await client.close().catch(() => undefined);
+    throw error;
+  }
   return {
     async call(name, args) {
       const result = await client.callTool({ name, arguments: args });
