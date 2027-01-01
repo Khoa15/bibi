@@ -12,8 +12,19 @@ SIMILAR_LIMIT = 5
 
 def similar(session: Session, variant_id: int) -> list[SimilarOut]:
     variant = _variant(session, variant_id)
-    post = _post(session, variant.post_id)
-    source_text = full_text(variant.chosen_hook, variant.body)
+    return _rank_similar(session, _post(session, variant.post_id), [variant])
+
+
+def similar_for_post(session: Session, post_id: int) -> list[SimilarOut]:
+    post = _post(session, post_id)
+    variants = session.scalars(
+        select(PostVariant).where(PostVariant.post_id == post.id).order_by(PostVariant.id)
+    ).all()
+    return _rank_similar(session, post, variants)
+
+
+def _rank_similar(session: Session, post: Post, sources: list[PostVariant]) -> list[SimilarOut]:
+    source_texts = [full_text(variant.chosen_hook, variant.body) for variant in sources]
     rows = session.execute(
         select(PostVariant, Post.title, Post.archived_at, Fanpage.name)
         .join(Post, Post.id == PostVariant.post_id)
@@ -23,7 +34,8 @@ def similar(session: Session, variant_id: int) -> list[SimilarOut]:
     ).all()
     best: dict[int, tuple[float, SimilarOut]] = {}
     for other, title, archived_at, fanpage_name in rows:
-        score = similarity(source_text, full_text(other.chosen_hook, other.body))
+        other_text = full_text(other.chosen_hook, other.body)
+        score = max(similarity(text, other_text) for text in source_texts)
         if score < SIMILAR_THRESHOLD:
             continue
         if other.post_id in best and best[other.post_id][0] >= score:

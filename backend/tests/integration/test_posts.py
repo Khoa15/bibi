@@ -697,3 +697,24 @@ def test_archived_idea_or_series_and_a_second_variant_are_refused(session: Sessi
         "variant_exists",
         lambda: posts.add_variant(session, detail.id, VariantAdd(fanpage_id=page), "user"),
     )
+
+
+def test_similar_for_post_lists_each_post_once_best_first_and_at_most_five(
+    session: Session,
+) -> None:
+    product_id = make_product(session)
+    page = make_page(session, "Trang A")
+    second_page = make_page(session, "Trang B")
+    link(session, product_id, page)
+    link(session, product_id, second_page)
+    text = "Nồi chiên không dầu giúp bữa cơm nhanh gọn mỗi ngày cho cả nhà"
+    source = make_post(session, product_id, [page, second_page], body=text, title="Nguồn")
+    for number in range(6):
+        make_post(session, product_id, [page, second_page], body=text, title=f"Giống {number}")
+
+    result = post_insights.similar_for_post(session, source.id)
+
+    assert len(result) == 5
+    assert len({item.post_id for item in result}) == 5
+    percents = [item.percent for item in result]
+    assert percents == sorted(percents, reverse=True)

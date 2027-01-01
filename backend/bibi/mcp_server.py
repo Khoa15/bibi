@@ -2,7 +2,6 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -31,6 +30,7 @@ from bibi.schemas import (
     SeriesCreate,
     SeriesOut,
     SimilarOut,
+    VariantInput,
     VariantOut,
     VariantUpdate,
     VoiceExample,
@@ -157,13 +157,6 @@ def _visible_assets(session: Session, product_id: int, asset_ids: list[int]) -> 
             raise not_found("asset", asset_id)
 
 
-def _similar_for(session: Session, variant_ids: list[int]) -> list[SimilarOut]:
-    found: list[SimilarOut] = []
-    for variant_id in variant_ids:
-        found.extend(post_insights.similar(session, variant_id))
-    return found
-
-
 @server.tool(description="Liệt kê sản phẩm đang dùng, không gồm sản phẩm đã lưu trữ.")
 def list_products() -> list[ProductOut]:
     with _reporting_errors(), session_scope() as session:
@@ -287,21 +280,18 @@ def create_series(
 @server.tool(
     description=(
         "Tạo bài viết nháp với mỗi fanpage một bản. Mỗi phần tử của variants có: "
-        "fanpage_id (bắt buộc), type (text, photo, video hoặc reel), body, hooks (danh "
-        "sách câu mở đầu để người dùng chọn), asset_ids. Fanpage phải đã gắn vào sản phẩm "
-        "(xem get_product). asset_ids lấy từ list_assets. series_id và idea_id không bắt "
-        "buộc; bài trong chuỗi được xếp vào cuối. Kết quả có similar: các bài có chữ giống, "
-        "để kiểm tra trùng lặp. Chỉ người dùng mới duyệt được bài."
+        "Mỗi fanpage trong variants phải đã gắn vào sản phẩm (xem get_product). asset_ids "
+        "lấy từ list_assets. Bài trong chuỗi được xếp vào cuối. similar: các bài có chữ "
+        "giống, để kiểm tra trùng lặp. Chỉ người dùng mới duyệt được bài."
     )
 )
 def create_post(
     product_id: int,
     title: str,
-    variants: list[dict[str, Any]],
+    variants: list[VariantInput],
     series_id: int | None = None,
     idea_id: int | None = None,
 ) -> PostCreated:
-    # variants is read as plain dicts so that PostCreate reports a bad field as validation_error.
     with _reporting_errors(), session_scope() as session:
         data = PostCreate(title=title, series_id=series_id, idea_id=idea_id, variants=variants)
         _visible_product(session, product_id)
@@ -313,8 +303,7 @@ def create_post(
             _visible_fanpage(session, variant.fanpage_id)
             _visible_assets(session, product_id, variant.asset_ids)
         post = posts.create(session, product_id, data, "mcp")
-        similar = _similar_for(session, [variant.id for variant in post.variants])
-        return PostCreated(post=post, similar=similar)
+        return PostCreated(post=post, similar=post_insights.similar_for_post(session, post.id))
 
 
 @server.tool(
@@ -370,10 +359,13 @@ def update_draft(
             chosen_hook=None,
             asset_ids=[asset.id for asset in current.assets] if asset_ids is None else asset_ids,
         )
-        if asset_ids is not None:
-            _visible_assets(session, post.product_id, data.asset_ids)
+        # Archived assets already on this variant stay usable; only new ids are checked.
+        attached = {asset.id for asset in current.assets}
+        _visible_assets(
+            session, post.product_id, [i for i in data.asset_ids if i not in attached]
+        )
         saved = posts.save_variant(session, variant_id, data, "mcp")
-        return DraftSaved(variant=saved, similar=post_insights.similar(session, variant_id))
+        return DraftSaved(variant=saved, similar=post_insights.similar_for_post(session, post.id))
 
 
 @server.tool(
