@@ -24,6 +24,8 @@ Lần đầu, lệnh tự tạo file `.env` với mật khẩu ngẫu nhiên. Fi
 docker compose -f compose.yaml stop
 ```
 
+Nếu website báo "Chưa kết nối được database", MySQL đã tắt. Chạy `./dev db` ở một Terminal khác, rồi bấm Thử lại trên website. Không cần chạy lại `./dev`, vì API và website vẫn đang chạy.
+
 ## Địa chỉ
 
 - Website: http://127.0.0.1:5173

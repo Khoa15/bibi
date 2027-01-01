@@ -5,9 +5,14 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "backend");
 
-// Starts the real MCP server on the e2e database, calls one tool, and always stops the process again.
-// A failed call throws with the text the server gave Claude.
-export async function callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+export interface McpSession {
+  // A failed call throws with the text the server gave Claude.
+  call(name: string, args: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+// Starts the real MCP server on the e2e database. Many calls can share this one process.
+export async function openSession(): Promise<McpSession> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
@@ -20,15 +25,26 @@ export async function callTool(name: string, args: Record<string, unknown>): Pro
     env,
   });
   const client = new Client({ name: "bibi-e2e", version: "0.0.0" });
+  await client.connect(transport);
+  return {
+    async call(name, args) {
+      const result = await client.callTool({ name, arguments: args });
+      if (result.isError) {
+        const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+        throw new Error(text);
+      }
+      return result.structuredContent;
+    },
+    close: () => client.close(),
+  };
+}
+
+// Starts the real MCP server, calls one tool, and always stops the process again.
+export async function callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+  const session = await openSession();
   try {
-    await client.connect(transport);
-    const result = await client.callTool({ name, arguments: args });
-    if (result.isError) {
-      const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
-      throw new Error(text);
-    }
-    return result.structuredContent;
+    return await session.call(name, args);
   } finally {
-    await client.close();
+    await session.close();
   }
 }
