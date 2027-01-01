@@ -267,3 +267,13 @@ class ErrorResponse(BaseModel):
     code: str
     message: str
     details: dict[str, Any] | None
+
+
+class HealthOut(BaseModel):
+    status: Literal["ok"]
+
+
+class McpConfigOut(BaseModel):
+    command: str
+    args: list[str]
+    json_text: str
