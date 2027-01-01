@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from bibi.config import get_settings
+from bibi.db import get_engine, session_scope
 from bibi.errors import AppError
 from bibi.media import ffmpeg
 from bibi.models import Asset
@@ -295,3 +296,39 @@ def test_file_missing_from_disk_is_not_found(session: Session, media: dict[str, 
     assert info.value.code == "not_found"
     assert info.value.status == 404
     assert info.value.details == {"entity": "asset", "id": still.id}
+
+
+class _ArchivingStream:
+    """Reads a real file; its last read archives the product from another session."""
+
+    def __init__(self, path: Path, product_id: int) -> None:
+        self._file = path.open("rb")
+        self._product_id = product_id
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._file.read(size)
+        if not chunk:
+            with session_scope() as other:
+                products.archive(other, self._product_id, "user")
+        return chunk
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def test_product_archived_during_upload_leaves_no_file(
+    session: Session, media: dict[str, Path]
+) -> None:
+    with session_scope() as setup:
+        product_id = products.create(setup, ProductCreate(name="Nồi chiên"), "user").id
+    before_files = _stored_files()
+    stream = _ArchivingStream(media["still.jpg"], product_id)
+    try:
+        with pytest.raises(AppError) as info:
+            assets.create(session, product_id, "bìa.jpg", stream, "user")
+    finally:
+        stream.close()
+    assert info.value.code == "product_archived"
+    assert _stored_files() == before_files
+    with Session(get_engine()) as check:
+        assert _asset_count(check) == 0

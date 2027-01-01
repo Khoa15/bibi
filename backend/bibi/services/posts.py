@@ -303,6 +303,10 @@ def _one_variant(session: Session, variant: PostVariant) -> VariantOut:
     return _variant_outs(session, [(variant, _fanpage(session, variant.fanpage_id))])[0]
 
 
+def get_variant(session: Session, id: int) -> VariantOut:
+    return _one_variant(session, _variant(session, id))
+
+
 def list_all(
     session: Session,
     product_id: int,

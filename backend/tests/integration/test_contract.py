@@ -34,6 +34,36 @@ EXPECTED_OPERATION_IDS = {
     "removeProductFanpage",
     "listActivity",
     "getMcpConfig",
+    "listIdeas",
+    "createIdea",
+    "updateIdea",
+    "archiveIdea",
+    "restoreIdea",
+    "listSeries",
+    "createSeries",
+    "updateSeries",
+    "archiveSeries",
+    "restoreSeries",
+    "reorderSeries",
+    "listPosts",
+    "createPost",
+    "getPost",
+    "updatePost",
+    "archivePost",
+    "restorePost",
+    "addVariant",
+    "saveVariant",
+    "removeVariant",
+    "approveVariant",
+    "unapproveVariant",
+    "listVariantRevisions",
+    "listVariantSimilar",
+    "listAssets",
+    "uploadAsset",
+    "updateAsset",
+    "archiveAsset",
+    "restoreAsset",
+    "downloadAssetFile",
 }
 
 
@@ -74,7 +104,12 @@ def test_no_untyped_success_response() -> None:
         for status in ("200", "201"):
             if status not in op["responses"]:
                 continue
-            schema = op["responses"][status]["content"]["application/json"]["schema"]
+            content = op["responses"][status]["content"]
+            if "application/json" not in content:
+                # The file download returns the stored bytes, not JSON.
+                assert op["operationId"] == "downloadAssetFile", f"{method} {path} {status}"
+                continue
+            schema = content["application/json"]["schema"]
             typed_ref = "$ref" in schema
             typed_list = schema.get("type") == "array" and "$ref" in schema.get("items", {})
             assert typed_ref or typed_list, f"{method} {path} {status} không có kiểu"

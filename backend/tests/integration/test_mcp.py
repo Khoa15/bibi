@@ -9,10 +9,11 @@ import anyio
 import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from PIL import Image
 from sqlalchemy import func, select
 
 from bibi.db import get_engine
-from bibi.models import Product
+from bibi.models import Post, Product
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 START_TIMEOUT = 30
@@ -26,6 +27,16 @@ TOOL_NAMES = {
     "create_fanpage",
     "link_product_fanpage",
     "propose_product_profile",
+    "list_ideas",
+    "create_idea",
+    "list_series",
+    "create_series",
+    "create_post",
+    "list_posts",
+    "get_post",
+    "update_draft",
+    "get_voice_examples",
+    "list_assets",
 }
 
 COMPLETE_CONTENT = {
@@ -411,3 +422,439 @@ def test_user_applies_what_claude_proposed(api: httpx.Client) -> None:
     assert detail["draft"] is None
     assert detail["draft_revision"] == 0
     assert again["status"] == "draft"
+
+
+async def _linked_fanpage(session: ClientSession, product_id: int, name: str) -> int:
+    fanpage_id = await _create_fanpage(session, name)
+    linked = await _call(
+        session,
+        "link_product_fanpage",
+        {"product_id": product_id, "fanpage_id": fanpage_id, "goal": "Bán hàng"},
+    )
+    assert not linked.is_error, _text(linked)
+    return fanpage_id
+
+
+def test_ten_post_series_with_two_fanpages_reaches_the_user(api: httpx.Client) -> None:
+    async def scenario() -> tuple[int, int, list[dict]]:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            fanpage_a = await _linked_fanpage(session, product_id, "Fanpage A")
+            fanpage_b = await _linked_fanpage(session, product_id, "Fanpage B")
+            created = await _call(
+                session,
+                "create_series",
+                {"product_id": product_id, "title": "Mười bài nồi chiên"},
+            )
+            assert not created.is_error, _text(created)
+            series_id = created.structured_content["id"]
+            for number in range(1, 11):
+                result = await _call(
+                    session,
+                    "create_post",
+                    {
+                        "product_id": product_id,
+                        "title": f"Bài {number}",
+                        "series_id": series_id,
+                        "variants": [
+                            {
+                                "fanpage_id": fanpage_a,
+                                "type": "text",
+                                "body": f"Bài số {number} cho trang A, lời kêu gọi riêng {number}",
+                                "hooks": [f"Mở đầu A {number}"],
+                            },
+                            {
+                                "fanpage_id": fanpage_b,
+                                "type": "text",
+                                "body": f"Bài số {number} cho trang B, giọng trẻ hơn {number}",
+                            },
+                        ],
+                    },
+                )
+                assert not result.is_error, _text(result)
+            listed = await _call(
+                session, "list_posts", {"product_id": product_id, "series_id": series_id}
+            )
+            assert not listed.is_error, _text(listed)
+            return product_id, series_id, listed.structured_content["result"]
+
+    product_id, series_id, posts = anyio.run(scenario)
+    assert [post["position"] for post in posts] == list(range(1, 11))
+    assert all(len(post["variants"]) == 2 for post in posts)
+
+    over_http = api.get(f"/api/products/{product_id}/posts", params={"series_id": series_id})
+    assert over_http.status_code == 200
+    shown = over_http.json()
+    assert [post["position"] for post in shown] == list(range(1, 11))
+    assert all(post["source"] == "mcp" for post in shown)
+    assert {variant["fanpage_name"] for post in shown for variant in post["variants"]} == {
+        "Fanpage A",
+        "Fanpage B",
+    }
+    variant_id = shown[0]["variants"][0]["id"]
+    revisions = api.get(f"/api/variants/{variant_id}/revisions").json()
+    assert {row["source"] for row in revisions} == {"mcp"}
+
+
+def test_claude_cannot_change_approved_variant(api: httpx.Client) -> None:
+    async def claude_writes() -> tuple[int, int]:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            fanpage_id = await _linked_fanpage(session, product_id, "Fanpage A")
+            created = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài duyệt",
+                    "variants": [{"fanpage_id": fanpage_id, "body": "Bản Claude viết"}],
+                },
+            )
+            assert not created.is_error, _text(created)
+            post = created.structured_content["post"]
+            return post["id"], post["variants"][0]["id"]
+
+    async def claude_edits_after_approval(variant_id: int) -> tuple[bool, str]:
+        async with _connect() as session:
+            result = await _call(
+                session,
+                "update_draft",
+                {"variant_id": variant_id, "revision": 1, "body": "Claude sửa tiếp"},
+            )
+            return result.is_error, _text(result)
+
+    post_id, variant_id = anyio.run(claude_writes)
+    approved = api.post(f"/api/variants/{variant_id}/approve", json={"revision": 1})
+    assert approved.status_code == 200, approved.text
+
+    is_error, text = anyio.run(claude_edits_after_approval, variant_id)
+    assert is_error
+    assert "post_approved" in text
+    shown = api.get(f"/api/posts/{post_id}").json()
+    assert shown["variants"][0]["text"] == "Bản Claude viết"
+
+
+def test_update_draft_keeps_unsent_fields_and_refuses_stale_revision() -> None:
+    async def scenario() -> dict:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            fanpage_id = await _linked_fanpage(session, product_id, "Fanpage A")
+            created = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài có hai câu mở đầu",
+                    "variants": [
+                        {
+                            "fanpage_id": fanpage_id,
+                            "body": "Nội dung gốc",
+                            "hooks": ["Câu một", "Câu hai"],
+                        }
+                    ],
+                },
+            )
+            assert not created.is_error, _text(created)
+            variant_id = created.structured_content["post"]["variants"][0]["id"]
+
+            partial = await _call(
+                session,
+                "update_draft",
+                {"variant_id": variant_id, "revision": 1, "hooks": ["Câu một"]},
+            )
+            assert not partial.is_error, _text(partial)
+            stale = await _call(
+                session,
+                "update_draft",
+                {"variant_id": variant_id, "revision": 1, "body": "Bản cũ"},
+            )
+            fresh = await _call(
+                session,
+                "update_draft",
+                {"variant_id": variant_id, "revision": 2, "body": "Bản mới"},
+            )
+            assert not fresh.is_error, _text(fresh)
+            return {
+                "partial": partial.structured_content,
+                "stale": (stale.is_error, _text(stale)),
+                "fresh": fresh.structured_content,
+            }
+
+    result = anyio.run(scenario)
+    partial = result["partial"]["variant"]
+    assert partial["body"] == "Nội dung gốc"
+    assert partial["hooks"] == ["Câu một"]
+    assert partial["revision"] == 2
+    is_error, text = result["stale"]
+    assert is_error
+    assert "draft_conflict" in text
+    assert "current_revision" in text
+    fresh = result["fresh"]["variant"]
+    assert fresh["body"] == "Bản mới"
+    assert fresh["hooks"] == ["Câu một"]
+    assert fresh["revision"] == 3
+    assert result["fresh"]["similar"] == []
+
+
+def test_bad_post_input_names_the_field_and_saves_nothing() -> None:
+    async def scenario() -> tuple[str, str, str]:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            fanpage_id = await _linked_fanpage(session, product_id, "Fanpage A")
+            unlinked = await _create_fanpage(session, "Chưa gắn")
+            bad_id = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài",
+                    "variants": [{"fanpage_id": 0, "body": "x"}],
+                },
+            )
+            twice = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài",
+                    "variants": [
+                        {"fanpage_id": fanpage_id, "body": "x"},
+                        {"fanpage_id": fanpage_id, "body": "y"},
+                    ],
+                },
+            )
+            not_linked = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài",
+                    "variants": [{"fanpage_id": unlinked, "body": "x"}],
+                },
+            )
+            assert bad_id.is_error and twice.is_error and not_linked.is_error
+            return _text(bad_id), _text(twice), _text(not_linked)
+
+    bad_text, twice_text, unlinked_text = anyio.run(scenario)
+    assert "validation_error" in bad_text
+    assert "variants.0.fanpage_id" in bad_text
+    assert "Mỗi fanpage chỉ có một bản trong bài" in twice_text
+    assert "fanpage_not_linked" in unlinked_text
+    with get_engine().connect() as connection:
+        count = connection.execute(select(func.count()).select_from(Post)).scalar_one()
+    assert count == 0
+
+
+def test_archived_items_are_not_found_in_every_tool(api: httpx.Client, tmp_path: Path) -> None:
+    image = tmp_path / "bìa.jpg"
+    Image.new("RGB", (64, 64), (200, 30, 30)).save(image, "JPEG")
+
+    async def build() -> dict:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            fanpage_id = await _linked_fanpage(session, product_id, "Fanpage A")
+            retired = await _linked_fanpage(session, product_id, "Fanpage cũ")
+            series = await _call(
+                session, "create_series", {"product_id": product_id, "title": "Chuỗi"}
+            )
+            idea = await _call(
+                session, "create_idea", {"product_id": product_id, "content": "Ý tưởng"}
+            )
+            post = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài đã có",
+                    "variants": [{"fanpage_id": fanpage_id, "body": "Bài đã có"}],
+                },
+            )
+            assert not (series.is_error or idea.is_error or post.is_error), _text(post)
+            return {
+                "product_id": product_id,
+                "fanpage_id": fanpage_id,
+                "retired": retired,
+                "series_id": series.structured_content["id"],
+                "idea_id": idea.structured_content["id"],
+                "post": post.structured_content["post"],
+            }
+
+    ids = anyio.run(build)
+    with image.open("rb") as stream:
+        uploaded = api.post(
+            f"/api/products/{ids['product_id']}/assets", files={"file": (image.name, stream)}
+        )
+    assert uploaded.status_code == 201, uploaded.text
+    asset_id = uploaded.json()["id"]
+    product_id = ids["product_id"]
+    post_id = ids["post"]["id"]
+    variant_id = ids["post"]["variants"][0]["id"]
+
+    for path in (
+        f"/api/series/{ids['series_id']}/archive",
+        f"/api/ideas/{ids['idea_id']}/archive",
+        f"/api/assets/{asset_id}/archive",
+        f"/api/fanpages/{ids['retired']}/archive",
+    ):
+        assert api.post(path).status_code == 200, path
+
+    async def refused_while_archived() -> list[str]:
+        async with _connect() as session:
+            results = [
+                await _call(
+                    session,
+                    "create_post",
+                    {
+                        "product_id": product_id,
+                        "title": "Bài",
+                        "series_id": ids["series_id"],
+                        "variants": [],
+                    },
+                ),
+                await _call(
+                    session,
+                    "create_post",
+                    {
+                        "product_id": product_id,
+                        "title": "Bài",
+                        "idea_id": ids["idea_id"],
+                        "variants": [],
+                    },
+                ),
+                await _call(
+                    session,
+                    "create_post",
+                    {
+                        "product_id": product_id,
+                        "title": "Bài",
+                        "variants": [
+                            {"fanpage_id": ids["retired"], "body": "x", "asset_ids": []}
+                        ],
+                    },
+                ),
+                await _call(
+                    session,
+                    "create_post",
+                    {
+                        "product_id": product_id,
+                        "title": "Bài",
+                        "variants": [
+                            {
+                                "fanpage_id": ids["fanpage_id"],
+                                "body": "x",
+                                "asset_ids": [asset_id],
+                            }
+                        ],
+                    },
+                ),
+                await _call(session, "list_series", {"product_id": product_id}),
+                await _call(
+                    session, "list_posts", {"product_id": product_id, "series_id": ids["series_id"]}
+                ),
+                await _call(session, "list_assets", {"product_id": product_id}),
+            ]
+            assets = results[-1].structured_content["result"]
+            assert assets == []
+            series_listed = results[-3].structured_content["result"]
+            assert series_listed == []
+            return [_text(result) for result in results[:4]] + [_text(results[5])]
+
+    texts = anyio.run(refused_while_archived)
+    for text in texts:
+        assert "not_found" in text
+        assert "_archived" not in text
+
+    assert api.post(f"/api/posts/{post_id}/archive").status_code == 200
+
+    async def refused_after_post_archive() -> tuple[str, str, list[dict]]:
+        async with _connect() as session:
+            fetched = await _call(session, "get_post", {"post_id": post_id})
+            edited = await _call(
+                session,
+                "update_draft",
+                {"variant_id": variant_id, "revision": 1, "body": "Sửa"},
+            )
+            listed = await _call(session, "list_posts", {"product_id": product_id})
+            return _text(fetched), _text(edited), listed.structured_content["result"]
+
+    fetched_text, edited_text, listed_posts = anyio.run(refused_after_post_archive)
+    assert "not_found" in fetched_text
+    assert "not_found" in edited_text
+    assert listed_posts == []
+
+    assert api.post(f"/api/products/{product_id}/archive").status_code == 200
+
+    async def refused_after_product_archive() -> list[str]:
+        async with _connect() as session:
+            return [
+                _text(await _call(session, "get_post", {"post_id": post_id})),
+                _text(await _call(session, "list_posts", {"product_id": product_id})),
+                _text(await _call(session, "list_ideas", {"product_id": product_id})),
+                _text(await _call(session, "list_series", {"product_id": product_id})),
+                _text(await _call(session, "list_assets", {"product_id": product_id})),
+                _text(
+                    await _call(session, "get_voice_examples", {"product_id": product_id})
+                ),
+                _text(
+                    await _call(
+                        session,
+                        "create_idea",
+                        {"product_id": product_id, "content": "Ý tưởng mới"},
+                    )
+                ),
+            ]
+
+    for text in anyio.run(refused_after_product_archive):
+        assert "not_found" in text
+        assert "product_archived" not in text
+
+
+def test_voice_examples_show_what_the_user_approved(api: httpx.Client) -> None:
+    async def claude_writes() -> tuple[int, int, int]:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            fanpage_id = await _linked_fanpage(session, product_id, "Fanpage A")
+            created = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài mẫu",
+                    "variants": [{"fanpage_id": fanpage_id, "body": "Bản Claude viết"}],
+                },
+            )
+            assert not created.is_error, _text(created)
+            post = created.structured_content["post"]
+            return product_id, fanpage_id, post["variants"][0]["id"]
+
+    async def claude_reads(product_id: int, fanpage_id: int) -> list[dict]:
+        async with _connect() as session:
+            result = await _call(
+                session,
+                "get_voice_examples",
+                {"product_id": product_id, "fanpage_id": fanpage_id},
+            )
+            assert not result.is_error, _text(result)
+            return result.structured_content["result"]
+
+    product_id, fanpage_id, variant_id = anyio.run(claude_writes)
+    before = anyio.run(claude_reads, product_id, fanpage_id)
+    assert before == []
+
+    edited = api.put(
+        f"/api/variants/{variant_id}",
+        json={
+            "revision": 1,
+            "type": "text",
+            "body": "Bản người dùng sửa",
+            "hooks": [],
+            "asset_ids": [],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    assert api.post(f"/api/variants/{variant_id}/approve", json={"revision": 2}).status_code == 200
+
+    examples = anyio.run(claude_reads, product_id, fanpage_id)
+    assert len(examples) == 1
+    assert examples[0]["user_approved"] == "Bản người dùng sửa"
+    assert examples[0]["claude_wrote"] == "Bản Claude viết"
