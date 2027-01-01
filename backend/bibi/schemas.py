@@ -209,7 +209,6 @@ class ProductOut(Out):
     name: str
     description: str | None
     url: str | None
-    profile_revision: int
     archived_at: UtcDatetime | None
     created_at: UtcDatetime
     updated_at: UtcDatetime
