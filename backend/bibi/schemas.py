@@ -430,6 +430,7 @@ class IdeaOut(Out):
     product_id: int
     content: str
     url: str | None
+    source: Literal["user", "mcp"]
     archived_at: UtcDatetime | None
     created_at: UtcDatetime
     updated_at: UtcDatetime
@@ -442,6 +443,7 @@ class SeriesOut(Out):
     event: str | None
     audience: str | None
     storyline: str | None
+    source: Literal["user", "mcp"]
     post_count: int
     archived_at: UtcDatetime | None
     created_at: UtcDatetime

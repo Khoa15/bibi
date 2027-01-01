@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,7 @@ from bibi.schemas import (
     FanpageCreate,
     FanpageUpdate,
     IdeaCreate,
+    IdeaOut,
     IdeaUpdate,
     OrderInput,
     PostCreate,
@@ -358,5 +360,7 @@ def test_summary_status_is_a_literal() -> None:
 def test_output_shapes() -> None:
     assert "file_path" not in AssetOut.model_fields
     assert "post_count" in SeriesOut.model_fields
+    assert SeriesOut.model_fields["source"].annotation == Literal["user", "mcp"]
+    assert IdeaOut.model_fields["source"].annotation == Literal["user", "mcp"]
     assert PostSummary.model_fields["variants"].annotation == list[VariantSummary]
     assert PostDetail.model_fields["variants"].annotation == list[VariantOut]
