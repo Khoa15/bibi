@@ -13,7 +13,7 @@
 4. Cấu trúc thư mục
 5. Cơ sở dữ liệu (ERD)
 6. Các giai đoạn, những gì không làm
-7. Chi tiết giai đoạn 1
+7. Chi tiết giai đoạn 1 và 2
 8. Giới hạn từ Facebook, kiểm tra Facebook sớm, kế hoạch App Review, an toàn
 
 ## Các quyết định đã chốt
