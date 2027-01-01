@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { Navigate, Outlet, RouterProvider, createBrowserRouter } from "react-router";
 import { Sidebar } from "./components/Sidebar";
 import { ActivityPage } from "./pages/ActivityPage";
 import { FanpagesPage } from "./pages/FanpagesPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { ProductFanpages } from "./components/ProductFanpages";
+import { ProductPage } from "./pages/ProductPage";
 import { ProductsPage } from "./pages/ProductsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -13,24 +15,40 @@ const queryClient = new QueryClient({
   },
 });
 
+function Layout() {
+  return (
+    <div className="shell">
+      <Sidebar />
+      <main className="content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { index: true, element: <Navigate to="/products" replace /> },
+      { path: "products", element: <ProductsPage /> },
+      {
+        path: "products/:id",
+        element: <ProductPage />,
+        children: [{ path: "fanpages", element: <ProductFanpages /> }],
+      },
+      { path: "fanpages", element: <FanpagesPage /> },
+      { path: "activity", element: <ActivityPage /> },
+      { path: "settings", element: <SettingsPage /> },
+      { path: "*", element: <NotFoundPage /> },
+    ],
+  },
+]);
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <div className="shell">
-          <Sidebar />
-          <main className="content">
-            <Routes>
-              <Route path="/" element={<Navigate to="/products" replace />} />
-              <Route path="/products" element={<ProductsPage />} />
-              <Route path="/fanpages" element={<FanpagesPage />} />
-              <Route path="/activity" element={<ActivityPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </main>
-        </div>
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>
   );
 }

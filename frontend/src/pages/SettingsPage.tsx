@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, messageOf, unwrap } from "../api/client";
+import { LoadError } from "../components/LoadError";
 
 type CopyState = "idle" | "copied" | "refused";
 
@@ -31,7 +32,7 @@ export function SettingsPage() {
         khởi động lại Claude.
       </p>
       {config.isPending && <p role="status">Đang tải cấu hình…</p>}
-      {config.isError && <p role="alert">{messageOf(config.error)}</p>}
+      {config.isError && <LoadError message={messageOf(config.error)} onRetry={() => void config.refetch()} />}
       {data && (
         <>
           <pre className="code-block">{data.json_text}</pre>

@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api, messageOf, unwrap } from "../api/client";
+import { LoadError } from "../components/LoadError";
 
 const PAGE_SIZE = 50;
 
@@ -71,10 +72,7 @@ export function ActivityPage() {
     return (
       <section>
         <h1>Nhật ký</h1>
-        <p role="alert">{messageOf(activity.error)}</p>
-        <button type="button" data-testid="activity-retry" onClick={() => void activity.refetch()}>
-          Thử lại
-        </button>
+        <LoadError message={messageOf(activity.error)} onRetry={() => void activity.refetch()} />
       </section>
     );
   }
