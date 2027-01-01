@@ -15,6 +15,7 @@ export interface Interaction {
 
 type Fixtures = {
   resetDatabase: void;
+  allowedServerErrors: number[];
   page: Page;
 };
 
@@ -93,6 +94,8 @@ function saveInteractions(testInfo: TestInfo, interactions: Interaction[]): void
 }
 
 export const test = base.extend<Fixtures>({
+  // Per-test opt-out for the 5xx check. Only the listed statuses are allowed, and only in that test.
+  allowedServerErrors: [[], { option: true }],
   resetDatabase: [
     async ({}, use) => {
       execFileSync("uv", ["run", "python", "-m", "tests.reset_e2e"], {
@@ -105,7 +108,7 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
-  page: async ({ page }, use, testInfo) => {
+  page: async ({ page, allowedServerErrors }, use, testInfo) => {
     const interactions: Interaction[] = [];
     const problems: string[] = [];
 
@@ -118,7 +121,8 @@ export const test = base.extend<Fixtures>({
     await page.addInitScript(installRecorder);
     page.on("pageerror", (error) => problems.push(`Lỗi trên trang: ${error.message}`));
     page.on("response", (response) => {
-      if (response.status() >= 500) problems.push(`Phản hồi ${response.status()} từ ${response.url()}`);
+      const status = response.status();
+      if (status >= 500 && !allowedServerErrors.includes(status)) problems.push(`Phản hồi ${response.status()} từ ${response.url()}`);
     });
 
     await use(page);

@@ -89,18 +89,16 @@ export function ProductFanpages() {
     return <p role="status">Đang tải fanpage…</p>;
   }
 
-  if (product.isError || links.isError || active.isError) {
+  // A failed refetch keeps the lists on screen; only a load with no data yet replaces them.
+  const retryAll = () => {
+    void product.refetch();
+    void links.refetch();
+    void active.refetch();
+  };
+  const failed = product.isError || links.isError || active.isError;
+  if (product.data === undefined || links.data === undefined || active.data === undefined) {
     const error = product.error ?? links.error ?? active.error;
-    return (
-      <LoadError
-        message={messageOf(error)}
-        onRetry={() => {
-          void product.refetch();
-          void links.refetch();
-          void active.refetch();
-        }}
-      />
-    );
+    return <LoadError message={messageOf(error)} onRetry={retryAll} />;
   }
 
   const archived = product.data.archived_at !== null;
@@ -135,6 +133,9 @@ export function ProductFanpages() {
 
   return (
     <section className="fanpage-tab">
+      {failed && (
+        <LoadError message={messageOf(product.error ?? links.error ?? active.error)} onRetry={retryAll} />
+      )}
       {removeLink.isError && <p role="alert">{messageOf(removeLink.error)}</p>}
 
       {links.data.length === 0 ? (

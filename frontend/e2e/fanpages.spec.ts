@@ -220,6 +220,9 @@ test("gõ mục tiêu tiếp ngay sau khi gắn page đầu xong: chữ gõ khô
   await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage đầu" });
   await page.getByTestId("link-add-goal").pressSequentially("Mục tiêu đầu");
   await page.getByTestId("link-add-submit").click();
+  // Wait for what the user sees: the first link is saved and the goal field is cleared and editable again.
+  await expect(page.getByTestId("link-add-goal")).toHaveValue("");
+  await expect(page.getByTestId("link-add-goal")).toBeEditable();
 
   await page.getByTestId("link-add-fanpage").selectOption({ label: "Fanpage sau" });
   await page.getByTestId("link-add-goal").pressSequentially("Tư vấn trong inbox");

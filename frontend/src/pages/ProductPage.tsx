@@ -77,7 +77,8 @@ function ProductView({ id }: { id: number }) {
     );
   }
 
-  if (product.isError) {
+  // Only a load with no data yet replaces the page. A failed refetch keeps the form and its text mounted.
+  if (product.data === undefined) {
     if (product.error instanceof ApiError && product.error.code === "not_found") {
       return <Missing message="Không tìm thấy sản phẩm này." />;
     }
@@ -123,6 +124,9 @@ function ProductView({ id }: { id: number }) {
   return (
     <section>
       <h1>{current.name}</h1>
+      {product.isError && (
+        <LoadError message={messageOf(product.error)} onRetry={() => void product.refetch()} />
+      )}
       {archived && <p className="notice">Sản phẩm này đã được lưu trữ. Khôi phục để sửa hoặc gắn fanpage.</p>}
 
       {editing ? (
@@ -225,8 +229,14 @@ function ProductView({ id }: { id: number }) {
       )}
 
       <nav className="tabs" aria-label="Mục của sản phẩm">
+        <NavLink to={`/products/${id}`} end data-testid="product-tab-profile">
+          Hồ sơ
+        </NavLink>
         <NavLink to={`/products/${id}/fanpages`} data-testid="product-tab-fanpages">
           Fanpage
+        </NavLink>
+        <NavLink to={`/products/${id}/versions`} data-testid="product-tab-versions">
+          Phiên bản
         </NavLink>
       </nav>
       <Outlet />

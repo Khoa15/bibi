@@ -203,9 +203,12 @@ export function FanpagesPage() {
         </form>
       )}
 
+      {fanpages.isError && fanpages.data !== undefined && (
+        <LoadError message={messageOf(fanpages.error)} onRetry={() => void fanpages.refetch()} />
+      )}
       {fanpages.isPending ? (
         <p role="status">Đang tải fanpage…</p>
-      ) : fanpages.isError ? (
+      ) : fanpages.data === undefined ? (
         <LoadError message={messageOf(fanpages.error)} onRetry={() => void fanpages.refetch()} />
       ) : fanpages.data.length === 0 ? (
         <p>{archived ? "Chưa có fanpage nào được lưu trữ." : EMPTY_ACTIVE}</p>

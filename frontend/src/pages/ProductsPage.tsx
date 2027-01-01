@@ -147,9 +147,12 @@ export function ProductsPage() {
         </form>
       )}
 
+      {products.isError && products.data !== undefined && (
+        <LoadError message={messageOf(products.error)} onRetry={() => void products.refetch()} />
+      )}
       {products.isPending ? (
         <p role="status">Đang tải danh sách…</p>
-      ) : products.isError ? (
+      ) : products.data === undefined ? (
         <LoadError message={messageOf(products.error)} onRetry={() => void products.refetch()} />
       ) : products.data.length === 0 ? (
         <p>{archived ? "Chưa có sản phẩm nào được lưu trữ." : EMPTY_ACTIVE}</p>
