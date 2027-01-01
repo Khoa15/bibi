@@ -25,6 +25,8 @@ def similar_for_post(session: Session, post_id: int) -> list[SimilarOut]:
 
 def _rank_similar(session: Session, post: Post, sources: list[PostVariant]) -> list[SimilarOut]:
     source_texts = [full_text(variant.chosen_hook, variant.body) for variant in sources]
+    if not source_texts:
+        return []
     rows = session.execute(
         select(PostVariant, Post.title, Post.archived_at, Fanpage.name)
         .join(Post, Post.id == PostVariant.post_id)

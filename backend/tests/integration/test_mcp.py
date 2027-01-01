@@ -1009,3 +1009,36 @@ def test_similar_lists_each_post_once_best_first_and_at_most_five(api: httpx.Cli
     assert len(post_ids) == len(set(post_ids)) == 5
     percents = [item["percent"] for item in last_similar]
     assert percents == sorted(percents, reverse=True)
+
+
+def test_post_without_variants_is_saved_and_reports_no_similar() -> None:
+    text = "Nồi chiên không dầu giúp bữa cơm nhanh gọn mỗi ngày cho cả nhà"
+
+    async def scenario() -> tuple[dict, dict]:
+        async with _connect() as session:
+            product_id = await _create_product(session)
+            page = await _linked_fanpage(session, product_id, "Fanpage A")
+            seeded = await _call(
+                session,
+                "create_post",
+                {
+                    "product_id": product_id,
+                    "title": "Bài có chữ",
+                    "variants": [{"fanpage_id": page, "body": text}],
+                },
+            )
+            assert not seeded.is_error, _text(seeded)
+            empty = await _call(
+                session,
+                "create_post",
+                {"product_id": product_id, "title": "Bài trống", "variants": []},
+            )
+            if empty.is_error:
+                return seeded.structured_content, {"error": _text(empty)}
+            return seeded.structured_content, empty.structured_content
+
+    _, empty = anyio.run(scenario)
+    assert "error" not in empty, empty.get("error")
+    assert empty["post"]["title"] == "Bài trống"
+    assert empty["post"]["variants"] == []
+    assert empty["similar"] == []
