@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { DB_NAME } from "./lane";
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "backend");
 
@@ -17,7 +18,7 @@ export async function openSession(): Promise<McpSession> {
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
   }
-  env.BIBI_DB_NAME = "bibi_e2e";
+  env.BIBI_DB_NAME = DB_NAME;
   const transport = new StdioClientTransport({
     command: "uv",
     args: ["run", "python", "-m", "bibi.mcp_server"],

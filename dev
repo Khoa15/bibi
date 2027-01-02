@@ -34,9 +34,15 @@ db_server() {
 CREATE DATABASE IF NOT EXISTS bibi CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE DATABASE IF NOT EXISTS bibi_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE DATABASE IF NOT EXISTS bibi_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS bibi_2_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS bibi_3_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS bibi_4_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 GRANT ALL PRIVILEGES ON bibi.* TO 'bibi'@'%';
 GRANT ALL PRIVILEGES ON bibi_test.* TO 'bibi'@'%';
 GRANT ALL PRIVILEGES ON bibi_e2e.* TO 'bibi'@'%';
+GRANT ALL PRIVILEGES ON bibi_2_e2e.* TO 'bibi'@'%';
+GRANT ALL PRIVILEGES ON bibi_3_e2e.* TO 'bibi'@'%';
+GRANT ALL PRIVILEGES ON bibi_4_e2e.* TO 'bibi'@'%';
 SQL
 }
 
@@ -48,12 +54,19 @@ start_db() {
 }
 
 # e2e starts from an empty database, so it never migrates bibi itself.
+# Lane 1 uses bibi_e2e, lanes 2 to 4 use bibi_<n>_e2e. The name is built only from the checked number.
 recreate_e2e_db() {
-  docker compose -f "$ROOT/compose.yaml" exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' <<'SQL'
-DROP DATABASE IF EXISTS bibi_e2e;
-CREATE DATABASE bibi_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+  local lane="$1" db
+  case "$lane" in
+    1) db=bibi_e2e ;;
+    2 | 3 | 4) db="bibi_${lane}_e2e" ;;
+    *) say "Làn test phải là 1, 2, 3 hoặc 4."; return 2 ;;
+  esac
+  docker compose -f "$ROOT/compose.yaml" exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' <<SQL
+DROP DATABASE IF EXISTS $db;
+CREATE DATABASE $db CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 SQL
-  (cd "$ROOT/backend" && BIBI_DB_NAME=bibi_e2e uv run alembic upgrade head)
+  (cd "$ROOT/backend" && BIBI_DB_NAME="$db" uv run alembic upgrade head)
 }
 
 web_deps() {
@@ -64,18 +77,118 @@ web_deps() {
   (cd "$ROOT/frontend" && pnpm exec playwright install chromium)
 }
 
-# Without arguments the whole suite runs, and the coverage check at the end is enforced.
-run_e2e() {
+check_lane() {
+  case "$1" in
+    1 | 2 | 3 | 4) ;;
+    *) say "BIBI_E2E_LANE phải là 1, 2, 3 hoặc 4."; exit 2 ;;
+  esac
+}
+
+# With arguments, one file or filter runs in lane BIBI_E2E_LANE (default 1), as before.
+run_one_lane() {
+  local lane="${BIBI_E2E_LANE:-1}" rc=0
+  check_lane "$lane"
   db_server
-  recreate_e2e_db
+  recreate_e2e_db "$lane"
   web_deps
-  local full=0 rc=0
-  if [ "$#" -eq 0 ]; then
-    full=1
-    rm -rf "$ROOT/frontend/e2e/.record"
-  fi
-  (cd "$ROOT/frontend" && BIBI_E2E_FULL="$full" pnpm exec playwright test "$@") || rc=$?
+  (cd "$ROOT/frontend" && BIBI_E2E_LANE="$lane" BIBI_E2E_FULL=0 pnpm exec playwright test "$@") || rc=$?
   return "$rc"
+}
+
+E2E_LANE_PIDS=()
+E2E_TMPS=()
+
+# Each lane runs in its own process group, so cleanup can stop its Playwright and its servers.
+start_lane() {
+  local lane="$1" shard="$2" tmp
+  tmp="$(mktemp -d)"
+  E2E_TMPS+=("$tmp")
+  (
+    set +e
+    local begin rc=0
+    begin="$(date +%s)"
+    export BIBI_E2E_LANE="$lane" BIBI_E2E_TMP="$tmp" BIBI_E2E_FULL=0 BIBI_E2E_SHARDED=1
+    {
+      recreate_e2e_db "$lane" &&
+        cd "$ROOT/frontend" && pnpm exec playwright test --shard="$shard/3"
+    } >"$E2E_DIR/lane-$lane.log" 2>&1 || rc=$?
+    printf '%s\n' "$(( $(date +%s) - begin ))" >"$E2E_DIR/lane-$lane.time"
+    printf '%s\n' "$rc" >"$E2E_DIR/lane-$lane.rc"
+    rm -rf "$tmp"
+  ) &
+  E2E_LANE_PIDS+=("$!")
+}
+
+cleanup_lanes() {
+  local pid tmp
+  for pid in "${E2E_LANE_PIDS[@]:-}"; do
+    [ -n "$pid" ] && kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+  for tmp in "${E2E_TMPS[@]:-}"; do
+    [ -z "$tmp" ] || rm -rf "$tmp"
+  done
+  [ -z "${E2E_DIR:-}" ] || rm -rf "$E2E_DIR"
+}
+
+# Without arguments the whole suite runs in lanes 2, 3 and 4 at once, then the coverage check runs once.
+run_all_lanes() {
+  db_server
+  web_deps
+  (cd "$ROOT/backend" && uv sync --quiet)
+  rm -rf "$ROOT/frontend/e2e/.record"
+  E2E_DIR="$(mktemp -d)"
+  trap cleanup_lanes EXIT
+  trap 'exit 130' INT TERM
+
+  set -m
+  start_lane 2 1
+  start_lane 3 2
+  start_lane 4 3
+  set +m
+  wait 2>/dev/null || true
+
+  # The check reads the records of all lanes, so it runs only now. It runs no tests and starts no servers.
+  local check_rc=0
+  (cd "$ROOT/frontend" && BIBI_E2E_CHECK=1 BIBI_E2E_FULL=1 pnpm exec playwright test \
+    --grep-invert '.*' --pass-with-no-tests) >"$E2E_DIR/check.log" 2>&1 || check_rc=$?
+  printf '%s\n' "$check_rc" >"$E2E_DIR/check.rc"
+
+  local failed=0 lane shard rc secs result
+  for lane in 2 3 4; do
+    shard=$((lane - 1))
+    rc="$(cat "$E2E_DIR/lane-$lane.rc" 2>/dev/null || echo '?')"
+    secs="$(cat "$E2E_DIR/lane-$lane.time" 2>/dev/null || echo '?')"
+    result="ĐẠT"
+    if [ "$rc" != "0" ]; then result="HỎNG"; failed=1; fi
+    printf '\n=== làn %s (phần %s/3): %s (%s giây)\n' "$lane" "$shard" "$result" "$secs"
+    if [ "$rc" = "0" ]; then
+      tail -n 5 "$E2E_DIR/lane-$lane.log"
+    else
+      cat "$E2E_DIR/lane-$lane.log" 2>/dev/null || say "Không có log."
+    fi
+  done
+  result="ĐẠT"
+  if [ "$check_rc" != "0" ]; then result="HỎNG"; failed=1; fi
+  printf '\n=== kiểm tra độ phủ data-testid: %s\n' "$result"
+  if [ "$check_rc" = "0" ]; then
+    tail -n 5 "$E2E_DIR/check.log"
+  else
+    cat "$E2E_DIR/check.log"
+  fi
+  if [ "$failed" -ne 0 ]; then
+    say "Có làn hoặc kiểm tra thất bại."
+    exit 1
+  fi
+  say "Tất cả làn và kiểm tra đạt."
+}
+
+run_e2e() {
+  if [ "$#" -eq 0 ]; then
+    run_all_lanes
+  else
+    run_one_lane "$@"
+  fi
 }
 
 run_all() {

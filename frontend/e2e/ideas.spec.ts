@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { WEB_URL } from "./lane";
 import { callTool } from "./mcp";
 
-const LINK = "http://127.0.0.1:5174/settings";
+const LINK = `${WEB_URL}/settings`;
 const EMPTY_ACTIVE = "Chưa có ý tưởng nào. Bấm Thêm ý tưởng để bắt đầu.";
 const EMPTY_ARCHIVED = "Chưa có ý tưởng nào được lưu trữ.";
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DB_NAME } from "./lane";
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "backend");
 
@@ -32,7 +33,7 @@ with session_scope() as session:
 export function setTable(table: FaultTable, action: "hide" | "show"): void {
   execFileSync("uv", ["run", "python", "-c", SCRIPT, action, table], {
     cwd: BACKEND_DIR,
-    env: { ...process.env, BIBI_DB_NAME: "bibi_e2e" },
+    env: { ...process.env, BIBI_DB_NAME: DB_NAME },
     stdio: "pipe",
     timeout: 60_000,
   });

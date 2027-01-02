@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test as base, type Page, type TestInfo } from "@playwright/test";
+import { DB_NAME } from "./lane";
 
 const E2E_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const RECORD_DIR = path.join(E2E_DIR, ".record");
@@ -100,7 +101,7 @@ export const test = base.extend<Fixtures>({
     async ({}, use) => {
       execFileSync("uv", ["run", "python", "-m", "tests.reset_e2e"], {
         cwd: BACKEND_DIR,
-        env: { ...process.env, BIBI_DB_NAME: "bibi_e2e" },
+        env: { ...process.env, BIBI_DB_NAME: DB_NAME },
         stdio: "pipe",
         timeout: 60_000,
       });
