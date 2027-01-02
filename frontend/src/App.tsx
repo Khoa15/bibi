@@ -2,13 +2,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Navigate, Outlet, RouterProvider, createBrowserRouter } from "react-router";
 import { Sidebar } from "./components/Sidebar";
 import { ActivityPage } from "./pages/ActivityPage";
+import { AssetsPage } from "./pages/AssetsPage";
 import { FanpagesPage } from "./pages/FanpagesPage";
+import { IdeasPage } from "./pages/IdeasPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProductFanpages } from "./components/ProductFanpages";
 import { ProfileEditor } from "./components/ProfileEditor";
 import { ProfileHistory } from "./components/ProfileHistory";
 import { ProductPage } from "./pages/ProductPage";
 import { ProductsPage } from "./pages/ProductsPage";
+import { SeriesDetailPage, SeriesPage } from "./pages/SeriesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 const queryClient = new QueryClient({
@@ -41,6 +44,10 @@ const router = createBrowserRouter([
           { index: true, element: <ProfileEditor /> },
           { path: "fanpages", element: <ProductFanpages /> },
           { path: "versions", element: <ProfileHistory /> },
+          { path: "ideas", element: <IdeasPage /> },
+          { path: "series", element: <SeriesPage /> },
+          { path: "series/:seriesId", element: <SeriesDetailPage /> },
+          { path: "assets", element: <AssetsPage /> },
         ],
       },
       { path: "fanpages", element: <FanpagesPage /> },
