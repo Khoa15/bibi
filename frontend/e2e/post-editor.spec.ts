@@ -541,6 +541,7 @@ test("lưu bị server từ chối: lỗi hiện ngay ở ô chữ, không chỉ
     const fieldAlert = page.locator("div.field", { has: page.getByTestId("variant-body") }).getByRole("alert");
     await expect(fieldAlert).toBeVisible();
     await expect(fieldAlert).not.toHaveText("");
+    await expect(page.getByTestId("variant-body")).toBeFocused();
   } finally {
     await mcp.close();
   }
@@ -576,6 +577,12 @@ test("chép nội dung bản đã duyệt hiện Đã sao chép", async ({ page,
     await openPost(page, productId, post.id);
     await page.getByTestId("variant-copy").click();
     await expect(page.getByText("Đã sao chép", { exact: true })).toBeVisible();
+
+    // The note is about the copied text: after unapprove and a new approval it is gone.
+    await page.getByTestId("variant-unapprove").click();
+    await page.getByTestId("variant-approve").click();
+    await expect(page.getByTestId("variant-copy")).toBeVisible();
+    await expect(page.getByText("Đã sao chép", { exact: true })).toHaveCount(0);
   } finally {
     await mcp.close();
   }
@@ -612,4 +619,92 @@ test.describe("bài lỗi tải giữa lúc đang soạn", () => {
       await mcp.close();
     }
   });
+});
+
+test("quay lại bài trước bằng nút Back: không báo bản của bài sau là đã mất", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm quay lại");
+    const pageId = await pageIdOf(mcp, productId, 0);
+    const text = "Bộ nến thơm ba mùi được rót tay trong hũ thủy tinh tái chế cho không gian ấm.";
+    const first = await createPost(mcp, productId, "Bài đầu", [{ fanpage_id: pageId, body: text }]);
+    const second = await createPost(mcp, productId, "Bài sau", [{ fanpage_id: pageId, body: text }]);
+    await openPost(page, productId, second.id);
+    await page.getByTestId("similar-link").click();
+    await expect(page).toHaveURL(new RegExp(`/posts/${first.id}\\?ban=${first.variants[0].id}$`));
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/posts/${second.id}$`));
+    await expect(page.locator("section.post-editor h1")).toHaveText("Bài sau");
+    await expect(page.getByTestId("variant-body")).toHaveValue(text);
+    await expect(page.getByText("Bản này không còn nữa.", { exact: false })).toHaveCount(0);
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("đổi sang bài khác khi tiêu đề đang gõ: bỏ thay đổi thì tiêu đề gõ dở không sang bài kia", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm tiêu đề lẫn");
+    const pageId = await pageIdOf(mcp, productId, 0);
+    const text = "Khăn lụa in hoa sen, dệt thủ công, hợp làm quà cho mẹ dịp cuối tuần.";
+    const first = await createPost(mcp, productId, "Tiêu đề bài đầu", [{ fanpage_id: pageId, body: text }]);
+    const second = await createPost(mcp, productId, "Tiêu đề bài sau", [{ fanpage_id: pageId, body: text }]);
+    // The first post is opened once so its data is cached when the similar link leads back to it.
+    await openPost(page, productId, first.id);
+    await openPost(page, productId, second.id);
+    await fillField(page, "post-title", "Tiêu đề gõ dở");
+    await page.getByTestId("similar-link").click();
+    await expect(page.getByTestId("post-leave-discard")).toBeVisible();
+    await page.getByTestId("post-leave-discard").click();
+
+    await expect(page).toHaveURL(new RegExp(`/posts/${first.id}\\?ban=`));
+    await expect(page.getByTestId("post-title")).toHaveValue("Tiêu đề bài đầu");
+    await expect(page.locator("section.post-editor h1")).toHaveText("Tiêu đề bài đầu");
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("đổi tab bản khi chỉ tiêu đề đang gõ: không hỏi rời trang, tiêu đề còn nguyên", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm đổi tab");
+    const post = await createPost(mcp, productId, "Bài đổi tab", [
+      { fanpage_id: await pageIdOf(mcp, productId, 0), body: "Bản thứ nhất" },
+      { fanpage_id: await pageIdOf(mcp, productId, 1), body: "Bản thứ hai" },
+    ]);
+    await openPost(page, productId, post.id);
+    await fillField(page, "post-title", "Tiêu đề đang gõ");
+    await page.getByTestId("post-variant-tab").nth(1).click();
+
+    await expect(page.getByTestId("variant-body")).toHaveValue("Bản thứ hai");
+    await expect(page.getByTestId("post-leave-stay")).toBeHidden();
+    await expect(page.getByTestId("post-title")).toHaveValue("Tiêu đề đang gõ");
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("server báo lỗi câu mở đầu: lỗi nằm đúng dòng trên màn hình, kể cả khi có dòng trống trước", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm lỗi câu mở đầu");
+    const post = await createPost(mcp, productId, "Bài lỗi câu", [
+      { fanpage_id: await pageIdOf(mcp, productId, 0), body: "Thân bài", hooks: ["Câu đầu"] },
+    ]);
+    await openPost(page, productId, post.id);
+    await page.getByTestId("hook-add").click();
+    await page.getByTestId("hook-add").click();
+    const rows = page.getByTestId("hook-text");
+    await expect(rows).toHaveCount(3);
+    await rows.nth(2).click();
+    await rows.nth(2).pressSequentially("y".repeat(501));
+    await page.getByTestId("variant-save").click();
+
+    await expect(page.getByText(/Câu mở đầu 3:/)).toBeVisible();
+    await expect(page.getByText(/Câu mở đầu 2:/)).toHaveCount(0);
+  } finally {
+    await mcp.close();
+  }
 });

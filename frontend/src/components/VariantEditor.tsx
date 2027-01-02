@@ -13,16 +13,14 @@ import { VariantHistory } from "./VariantHistory";
 import {
   KIND_LABELS,
   MAX_HOOKS,
-  addHook,
   countOf,
   formOf,
   hookIndexFor,
   isChanged,
   missingWords,
-  moveAsset,
+  rowErrors,
+  sentHookRows,
   previewOf,
-  removeHook,
-  setHook,
   toggleAsset,
   updateOf,
   type PostKind,
@@ -63,7 +61,6 @@ interface VariantEditorProps {
   onRemoved: (variantId: number) => void;
 }
 
-const CONFLICT_TEXT = "Chữ này đã thay đổi từ lúc bạn mở, do Claude hoặc tab khác. Chữ bạn đang gõ vẫn còn nguyên.";
 const GONE_TEXT = "Bản này không còn nữa. Chữ của bạn vẫn còn đây để chép lại.";
 const APPROVED_TEXT = "Bản này đã được duyệt nên không sửa được. Bấm Bỏ duyệt nếu muốn sửa.";
 const FULL_HOOKS = `Đã đủ ${MAX_HOOKS} câu mở đầu, hãy bỏ bớt trước khi dùng lại.`;
@@ -104,6 +101,7 @@ export function VariantEditor({
   // A ref, not busy: the state lags one render, so a double click would send two requests.
   const busyRef = useRef(false);
   const removeDialog = useRef<HTMLDialogElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
 
   const changed = isChanged(form, base.form);
@@ -128,6 +126,21 @@ export function VariantEditor({
   useEffect(() => {
     onDirtyChange(changed);
   }, [changed, onDirtyChange]);
+
+  // The copy note is for the text it copied: a new status or text clears it.
+  useEffect(() => {
+    setCopied(false);
+  }, [variant.status, variant.text]);
+
+  // A refused save puts the cursor on the first field in error, in page order.
+  useEffect(() => {
+    if (Object.keys(fieldErrors).length === 0) return;
+    const root = rootRef.current;
+    if (root === null) return;
+    const first = root.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const target = first ?? (fieldErrors.asset_ids ? root.querySelector<HTMLElement>('[data-testid="asset-picker-open"]') : null);
+    target?.focus();
+  }, [fieldErrors]);
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
@@ -162,6 +175,7 @@ export function VariantEditor({
   }
 
   function adopt(saved: VariantOut) {
+    setCopied(false);
     setBase({ form: formOf(saved), revision: saved.revision, approved: saved.status === "approved" });
     setForm(formOf(saved));
     setConflict(null);
@@ -187,7 +201,7 @@ export function VariantEditor({
           return;
         }
         const split = splitError(error);
-        if (Object.keys(split.fields).length > 0) setFieldErrors(split.fields);
+        if (Object.keys(split.fields).length > 0) setFieldErrors(rowErrors(split.fields, sentHookRows(form)));
         else setFailure(split.message);
       }
       await refresh();
@@ -295,7 +309,7 @@ export function VariantEditor({
   ]);
 
   return (
-    <section className="variant-editor" aria-label={`Bản cho ${variant.fanpage.name}`}>
+    <section ref={rootRef} className="variant-editor" aria-label={`Bản cho ${variant.fanpage.name}`}>
       {gone && <p className="notice conflict" role="alert">{GONE_TEXT}</p>}
       {approved && !gone && <p className="notice">{APPROVED_TEXT}</p>}
       {conflict && (
@@ -317,6 +331,7 @@ export function VariantEditor({
         <select
           id="variant-type"
           data-testid="variant-type"
+          aria-invalid={fieldErrors.type ? true : undefined}
           disabled={readOnly}
           value={form.type}
           onChange={(event) => edit({ ...form, type: event.target.value as PostKind })}
@@ -348,6 +363,7 @@ export function VariantEditor({
         <textarea
           id="variant-body"
           data-testid="variant-body"
+          aria-invalid={fieldErrors.body ? true : undefined}
           rows={6}
           readOnly={readOnly}
           value={form.body}

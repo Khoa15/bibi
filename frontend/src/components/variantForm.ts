@@ -108,3 +108,23 @@ const MISSING_ASSETS: Record<PostKind, string> = {
 export function missingWords(missing: string[], type: PostKind): string[] {
   return missing.map((item) => (item === "assets" ? MISSING_ASSETS[type] : (MISSING_TEXT[item] ?? item)));
 }
+
+// Row on screen for each hook the server receives in order; blank rows are not sent.
+export function sentHookRows(form: VariantForm): number[] {
+  return form.hooks.flatMap((hook, row) => (hook.trim() === "" ? [] : [row]));
+}
+
+// Moves "hooks.N" server messages (N is the position among the sent hooks) back to the row on screen.
+export function rowErrors(fields: Record<string, string>, rows: number[]): Record<string, string> {
+  const mapped: Record<string, string> = {};
+  for (const [name, message] of Object.entries(fields)) {
+    const match = /^hooks\.(\d+)$/.exec(name);
+    if (match === null) {
+      mapped[name] = message;
+      continue;
+    }
+    const position = Number(match[1]);
+    mapped[`hooks.${rows[position] ?? position}`] = message;
+  }
+  return mapped;
+}

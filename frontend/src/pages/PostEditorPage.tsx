@@ -154,7 +154,14 @@ function PostMeta({
   );
 }
 
+// Each post gets a fresh editor, so no draft, shown variant or removal memory carries over to another post.
 export function PostEditorPage() {
+  const id = Number(useParams().id);
+  const postId = Number(useParams().postId);
+  return <PostEditorView key={`${id}:${postId}`} />;
+}
+
+function PostEditorView() {
   const id = Number(useParams().id);
   const postId = Number(useParams().postId);
   const navigate = useNavigate();
@@ -176,9 +183,16 @@ export function PostEditorPage() {
   const removedIds = useRef(new Set<number>());
   const dirty = metaDirty || variantDirty;
   // Read by the blocker at navigation time, so a confirmed removal can leave without the question.
-  const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
-  const blocker = useBlocker(() => dirtyRef.current);
+  const metaDirtyRef = useRef(false);
+  const variantDirtyRef = useRef(false);
+  metaDirtyRef.current = metaDirty;
+  variantDirtyRef.current = variantDirty;
+  // A change of variant tab keeps the title on screen, so only unsaved variant text asks first there.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    currentLocation.pathname === nextLocation.pathname
+      ? variantDirtyRef.current
+      : metaDirtyRef.current || variantDirtyRef.current,
+  );
   const onMetaDirty = useCallback((value: boolean) => setMetaDirty(value), []);
   const onVariantDirty = useCallback((value: boolean) => setVariantDirty(value), []);
   const adding = useRef(false);
@@ -327,7 +341,7 @@ export function PostEditorPage() {
           onDirtyChange={onVariantDirty}
           onRemoved={(removedId) => {
             removedIds.current.add(removedId);
-            dirtyRef.current = false;
+            variantDirtyRef.current = false;
             navigate(location.pathname);
           }}
         />
