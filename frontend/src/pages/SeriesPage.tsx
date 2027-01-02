@@ -530,8 +530,8 @@ export function SeriesDetailPage() {
         <ol className="series-posts">
           {list.map((post, index) => (
             <li key={post.id} className="item-row series-post">
-              <span className="post-position" aria-label={`Vị trí ${post.position}`}>
-                {post.position}
+              <span className="post-position" aria-label={`Vị trí ${index + 1}`}>
+                {index + 1}
               </span>
               <div className="link-body">
                 <strong className="wrap">{post.title}</strong>

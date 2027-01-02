@@ -237,3 +237,33 @@ test("chuỗi đã lưu trữ khóa sắp xếp; sản phẩm đã lưu trữ kh
     await mcp.close();
   }
 });
+
+test("số thứ tự là số hàng: sau lưu trữ, Lên và khôi phục không hiện 1, 2, 2", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const pages = await productWithPages(mcp, "Sản phẩm số thứ tự");
+    const series = (await mcp.call("create_series", { product_id: pages.productId, title: "Chuỗi số thứ tự" })) as {
+      id: number;
+    };
+    await makePost(mcp, pages.productId, series.id, "Bài một", pages);
+    const second = await makePost(mcp, pages.productId, series.id, "Bài hai", pages);
+    await makePost(mcp, pages.productId, series.id, "Bài ba", pages);
+
+    const archived = await page.request.post(`/api/posts/${second.id}/archive`);
+    expect(archived.ok()).toBe(true);
+    await page.goto(`/products/${pages.productId}/series`);
+    await page.locator("li", { hasText: "Chuỗi số thứ tự" }).getByTestId("series-row-open").click();
+    await expect.poll(() => postTitles(page)).toEqual(["Bài một", "Bài ba"]);
+
+    await page.locator("ol.series-posts > li").last().getByTestId("series-post-up").click();
+    await expect.poll(() => postTitles(page)).toEqual(["Bài ba", "Bài một"]);
+
+    const restored = await page.request.post(`/api/posts/${second.id}/restore`);
+    expect(restored.ok()).toBe(true);
+    await page.reload();
+    await expect.poll(() => postTitles(page)).toHaveLength(3);
+    await expect.poll(() => page.locator(".post-position").allTextContents()).toEqual(["1", "2", "3"]);
+  } finally {
+    await mcp.close();
+  }
+});

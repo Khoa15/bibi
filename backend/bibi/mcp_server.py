@@ -280,9 +280,10 @@ def create_series(
 @server.tool(
     description=(
         "Tạo bài viết nháp với mỗi fanpage một bản. Mỗi phần tử của variants có: "
-        "Mỗi fanpage trong variants phải đã gắn vào sản phẩm (xem get_product). asset_ids "
-        "lấy từ list_assets. Bài trong chuỗi được xếp vào cuối. similar: các bài có chữ "
-        "giống, để kiểm tra trùng lặp. Chỉ người dùng mới duyệt được bài."
+        "fanpage_id, type, body, hooks, asset_ids. Mỗi fanpage trong variants phải đã gắn "
+        "vào sản phẩm (xem get_product). asset_ids lấy từ list_assets. Bài trong chuỗi được "
+        "xếp vào cuối. similar: các bài có chữ giống, để kiểm tra trùng lặp. Chỉ người dùng "
+        "mới duyệt được bài."
     )
 )
 def create_post(
