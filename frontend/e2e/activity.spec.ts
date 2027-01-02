@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { setTable } from "./dbfault";
 import { openSession } from "./mcp";
+import { photoJpg } from "./media";
 
 const PAGE_SIZE = 50;
 
@@ -103,4 +105,71 @@ test.describe("Xem thêm lỗi giữa chừng", () => {
     expect(texts).toHaveLength(PAGE_SIZE + 1);
     expect(new Set(texts).size).toBe(PAGE_SIZE + 1);
   });
+});
+
+test("nhật ký có câu riêng cho ý tưởng, chuỗi, bài, bản và tài nguyên", async ({ page }) => {
+  const session = await openSession();
+  try {
+    const product = (await session.call("create_product", { name: "Sản phẩm nhật ký" })) as { id: number };
+    const fanpage = (await session.call("create_fanpage", {
+      name: "Trang nhật ký",
+      url: "https://www.facebook.com/trang-nhat-ky",
+    })) as { id: number };
+    await session.call("link_product_fanpage", {
+      product_id: product.id,
+      fanpage_id: fanpage.id,
+      goal: "Ghi nhật ký",
+    });
+    await session.call("create_idea", { product_id: product.id, content: "Ý tưởng từ Claude" });
+    const series = (await session.call("create_series", { product_id: product.id, title: "Chuỗi nhật ký" })) as {
+      id: number;
+    };
+    const first = (await session.call("create_post", {
+      product_id: product.id,
+      series_id: series.id,
+      title: "Bài nhật ký một",
+      variants: [{ fanpage_id: fanpage.id, body: "Nội dung bài một" }],
+    })) as { post: { id: number } };
+    const second = (await session.call("create_post", {
+      product_id: product.id,
+      series_id: series.id,
+      title: "Bài nhật ký hai",
+      variants: [],
+    })) as { post: { id: number } };
+
+    // The actions that have no tool yet go through the HTTP API, which records them as the person.
+    const firstPost = (await (await page.request.get(`/api/posts/${first.post.id}`)).json()) as {
+      variants: { id: number; revision: number }[];
+    };
+    const variant = firstPost.variants[0];
+    await page.request.post(`/api/variants/${variant.id}/approve`, { data: { revision: variant.revision } });
+    await page.request.post(`/api/posts/${second.post.id}/variants`, { data: { fanpage_id: fanpage.id } });
+    await page.request.put(`/api/series/${series.id}/order`, {
+      data: { post_ids: [second.post.id, first.post.id] },
+    });
+    const upload = await page.request.post(`/api/products/${product.id}/assets`, {
+      multipart: { file: { name: "cay-xanh.jpg", mimeType: "image/jpeg", buffer: readFileSync(photoJpg()) } },
+    });
+    const asset = (await upload.json()) as { id: number };
+    await page.request.patch(`/api/assets/${asset.id}`, { data: { tags: ["mùa hè"] } });
+
+    await page.goto("/activity");
+    await expect(page.locator("li.activity-row").first()).toBeVisible();
+    const rows = await shownRows(page);
+    const expected: Row[] = [
+      { who: "Claude", text: 'tạo sản phẩm "Sản phẩm nhật ký"' },
+      { who: "Claude", text: 'thêm ý tưởng "Ý tưởng từ Claude"' },
+      { who: "Claude", text: 'tạo chuỗi bài "Chuỗi nhật ký"' },
+      { who: "Claude", text: 'tạo bài "Bài nhật ký một"' },
+      { who: "Claude", text: 'tạo bài "Bài nhật ký hai"' },
+      { who: "Bạn", text: 'duyệt bản của fanpage "Trang nhật ký" trong bài "Bài nhật ký một"' },
+      { who: "Bạn", text: 'thêm bản cho fanpage "Trang nhật ký" trong bài "Bài nhật ký hai"' },
+      { who: "Bạn", text: 'sắp xếp lại các bài trong chuỗi "Chuỗi nhật ký"' },
+      { who: "Bạn", text: 'tải lên tài nguyên "cay-xanh.jpg"' },
+      { who: "Bạn", text: 'sửa thẻ của tài nguyên "cay-xanh.jpg"' },
+    ];
+    for (const row of expected) expect(rows).toContainEqual(row);
+  } finally {
+    await session.close();
+  }
 });

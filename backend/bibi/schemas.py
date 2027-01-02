@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    ValidationInfo,
     WithJsonSchema,
     field_validator,
 )
@@ -105,6 +106,52 @@ UtcDatetime = Annotated[
     PlainSerializer(_utc_iso, return_type=str, when_used="json"),
     WithJsonSchema({"type": "string", "format": "date-time"}),
 ]
+
+
+def _clean_items(value: Any) -> Any:
+    if not isinstance(value, list):
+        return value
+    cleaned: list[Any] = []
+    for item in value:
+        item = _strip(item)
+        if item == "" or item in cleaned:
+            continue
+        cleaned.append(item)
+    return cleaned
+
+
+def _unique_ids(message: str) -> AfterValidator:
+    def check(value: list[int]) -> list[int]:
+        if len(set(value)) != len(value):
+            raise ValueError(message)
+        return value
+
+    return AfterValidator(check)
+
+
+PositiveId = Annotated[int, Field(ge=1)]
+PostKind = Literal["text", "photo", "video", "reel"]
+VariantStatus = Literal["draft", "approved"]
+# Body keeps its line breaks; only the ends are trimmed. It may be empty.
+Body = Annotated[str, BeforeValidator(_strip), _within(10000)]
+Hooks = Annotated[
+    list[Annotated[str, _within(500)]],
+    BeforeValidator(_clean_items),
+    Field(max_length=10),
+]
+AssetIds = Annotated[
+    list[PositiveId],
+    Field(max_length=10),
+    _unique_ids("Không được gửi trùng tài nguyên"),
+]
+PostIds = Annotated[list[PositiveId], _unique_ids("Không được gửi trùng bài")]
+Tags = Annotated[
+    list[Annotated[str, _within(50)]],
+    BeforeValidator(_clean_items),
+    Field(max_length=20),
+]
+ShortOptionalText = Annotated[str | None, BeforeValidator(_blank_to_none), _within(200)]
+ChosenHook = Annotated[str | None, BeforeValidator(_blank_to_none), _within(500)]
 
 
 class Strict(BaseModel):
@@ -282,3 +329,207 @@ class McpConfigOut(BaseModel):
     command: str
     args: list[str]
     json_text: str
+
+
+class IdeaCreate(Strict):
+    content: LongRequiredText
+    url: OptionalUrl = None
+
+
+class IdeaUpdate(Strict):
+    content: LongRequiredText | None = None
+    url: OptionalUrl = None
+
+    check_content_not_null = field_validator("content", mode="before")(_reject_null)
+
+
+class SeriesCreate(Strict):
+    title: Name
+    event: ShortOptionalText = None
+    audience: LongOptionalText = None
+    storyline: LongOptionalText = None
+
+
+class SeriesUpdate(Strict):
+    title: Name | None = None
+    event: ShortOptionalText = None
+    audience: LongOptionalText = None
+    storyline: LongOptionalText = None
+
+    check_title_not_null = field_validator("title", mode="before")(_reject_null)
+
+
+class VariantInput(Strict):
+    fanpage_id: PositiveId
+    type: PostKind = "text"
+    body: Body = ""
+    hooks: Hooks = []
+    asset_ids: AssetIds = []
+
+
+def _one_variant_per_fanpage(variants: list[VariantInput]) -> list[VariantInput]:
+    fanpage_ids = [variant.fanpage_id for variant in variants]
+    if len(set(fanpage_ids)) != len(fanpage_ids):
+        raise ValueError("Mỗi fanpage chỉ có một bản trong bài")
+    return variants
+
+
+Variants = Annotated[
+    list[VariantInput],
+    Field(max_length=20),
+    AfterValidator(_one_variant_per_fanpage),
+]
+
+
+class PostCreate(Strict):
+    title: Name
+    series_id: PositiveId | None = None
+    idea_id: PositiveId | None = None
+    variants: Variants = []
+
+
+class PostUpdate(Strict):
+    title: Name | None = None
+    series_id: PositiveId | None = None
+
+    check_title_not_null = field_validator("title", mode="before")(_reject_null)
+
+
+class VariantAdd(Strict):
+    fanpage_id: PositiveId
+    copy_from: PositiveId | None = None
+
+
+class VariantUpdate(Strict):
+    revision: int = Field(ge=0)
+    type: PostKind
+    body: Body
+    hooks: Hooks
+    chosen_hook: ChosenHook = None
+    asset_ids: AssetIds
+
+    @field_validator("chosen_hook")
+    @classmethod
+    def check_chosen_hook_in_hooks(cls, value: str | None, info: ValidationInfo) -> str | None:
+        hooks = info.data.get("hooks")
+        if value is not None and hooks is not None and value not in hooks:
+            raise ValueError("Câu mở đầu đã chọn không có trong danh sách")
+        return value
+
+
+class OrderInput(Strict):
+    post_ids: PostIds
+
+
+class AssetUpdate(Strict):
+    tags: Tags
+
+
+class IdeaOut(Out):
+    id: int
+    product_id: int
+    content: str
+    url: str | None
+    source: Literal["user", "mcp"]
+    archived_at: UtcDatetime | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class SeriesOut(Out):
+    id: int
+    product_id: int
+    title: str
+    event: str | None
+    audience: str | None
+    storyline: str | None
+    source: Literal["user", "mcp"]
+    post_count: int
+    archived_at: UtcDatetime | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class AssetOut(Out):
+    id: int
+    product_id: int
+    type: Literal["image", "video"]
+    original_name: str
+    mime: str
+    size_bytes: int
+    width: int
+    height: int
+    duration_ms: int | None
+    tags: list[str]
+    archived_at: UtcDatetime | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class VariantOut(Out):
+    id: int
+    post_id: int
+    fanpage: FanpageOut
+    type: PostKind
+    body: str
+    hooks: list[str]
+    chosen_hook: str | None
+    text: str
+    status: VariantStatus
+    revision: int
+    assets: list[AssetOut]
+    missing: list[str]
+    approved_at: UtcDatetime | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class VariantSummary(Out):
+    id: int
+    fanpage_id: int
+    fanpage_name: str
+    type: PostKind
+    status: VariantStatus
+
+
+class PostSummary(Out):
+    id: int
+    product_id: int
+    series_id: int | None
+    series_title: str | None
+    idea_id: int | None
+    position: int
+    title: str
+    source: Literal["user", "mcp"]
+    variants: list[VariantSummary]
+    archived_at: UtcDatetime | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class PostDetail(PostSummary):
+    variants: list[VariantOut]
+
+
+class RevisionOut(Out):
+    id: int
+    body: str
+    chosen_hook: str | None
+    source: Literal["user", "mcp"]
+    created_at: UtcDatetime
+
+
+class SimilarOut(Out):
+    post_id: int
+    post_title: str
+    variant_id: int
+    fanpage_name: str
+    percent: int
+    archived: bool
+
+
+class VoiceExample(Out):
+    post_title: str
+    fanpage_name: str
+    claude_wrote: str | None
+    user_approved: str

@@ -31,6 +31,11 @@ NOT_FOUND_MESSAGES = {
     "fanpage": "Không tìm thấy fanpage",
     "version": "Không tìm thấy phiên bản",
     "link": "Không tìm thấy liên kết",
+    "idea": "Không tìm thấy ý tưởng",
+    "series": "Không tìm thấy chuỗi bài",
+    "post": "Không tìm thấy bài viết",
+    "variant": "Không tìm thấy bản của bài viết",
+    "asset": "Không tìm thấy tài nguyên",
 }
 
 

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RECORD_DIR } from "./fixtures";
@@ -27,6 +27,8 @@ function exercisedIds(): Set<string> {
 
 // Run by ./dev e2e, which sets BIBI_E2E_FULL=1 only when no test filter was given.
 export default async function coverageTeardown(): Promise<void> {
+  // Storage and media of this run live only in the temp directory, so it goes whatever the check says.
+  if (process.env.BIBI_E2E_TMP !== undefined) rmSync(process.env.BIBI_E2E_TMP, { recursive: true, force: true });
   if (process.env.BIBI_E2E_FULL !== "1") {
     console.log("Bỏ qua kiểm tra độ phủ data-testid: lần chạy này không phải cả bộ test.");
     return;

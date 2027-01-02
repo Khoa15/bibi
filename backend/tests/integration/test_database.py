@@ -8,11 +8,16 @@ from bibi.db import get_engine
 from bibi.models import (
     Base,
     Fanpage,
+    Idea,
+    Post,
+    PostType,
+    PostVariant,
     Product,
     ProductFanpage,
     ProductProfile,
     ProfileStatus,
     Source,
+    VariantStatus,
 )
 
 
@@ -88,6 +93,62 @@ def test_delete_linked_fanpage_rejected(session: Session) -> None:
     session.add(ProductFanpage(product_id=product.id, fanpage_id=fanpage.id, goal="Bán hàng"))
     session.flush()
     session.delete(fanpage)
+    with pytest.raises(IntegrityError):
+        session.flush()
+
+
+def make_fanpage(session: Session, name: str = "Fanpage A") -> Fanpage:
+    fanpage = Fanpage(name=name, url=f"https://example.com/{name}")
+    session.add(fanpage)
+    session.flush()
+    return fanpage
+
+
+def make_post(session: Session, product: Product) -> Post:
+    post = Post(product_id=product.id, title="Bài A", source=Source.USER)
+    session.add(post)
+    session.flush()
+    return post
+
+
+def make_variant(post: Post, fanpage: Fanpage) -> PostVariant:
+    return PostVariant(
+        post_id=post.id,
+        fanpage_id=fanpage.id,
+        type=PostType.TEXT,
+        body="Nội dung",
+        hooks=[],
+        status=VariantStatus.DRAFT,
+        revision=1,
+    )
+
+
+def test_same_post_same_fanpage_rejected(session: Session) -> None:
+    product = make_product(session)
+    fanpage = make_fanpage(session)
+    post = make_post(session, product)
+    for _ in range(2):
+        session.add(make_variant(post, fanpage))
+    with pytest.raises(IntegrityError):
+        session.flush()
+
+
+def test_same_post_two_fanpages_allowed(session: Session) -> None:
+    product = make_product(session)
+    post = make_post(session, product)
+    for name in ("Fanpage A", "Fanpage B"):
+        session.add(make_variant(post, make_fanpage(session, name)))
+    session.flush()
+
+
+def test_delete_idea_used_by_post_rejected(session: Session) -> None:
+    product = make_product(session)
+    idea = Idea(product_id=product.id, content="Ý tưởng", source=Source.USER)
+    session.add(idea)
+    session.flush()
+    session.add(Post(product_id=product.id, idea_id=idea.id, title="Bài A", source=Source.USER))
+    session.flush()
+    session.delete(idea)
     with pytest.raises(IntegrityError):
         session.flush()
 

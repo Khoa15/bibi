@@ -4,10 +4,7 @@ from sqlalchemy import delete
 
 from bibi.config import get_settings
 from bibi.db import session_scope
-from bibi.models import ActivityLog, Fanpage, Product, ProductFanpage, ProductProfile
-
-# Child tables come first because of the foreign keys.
-TABLES = (ActivityLog, ProductFanpage, ProductProfile, Fanpage, Product)
+from bibi.models import Base
 
 
 def main() -> None:
@@ -15,8 +12,9 @@ def main() -> None:
     if not name.endswith("_e2e"):
         raise SystemExit(f"Từ chối xóa dữ liệu: database {name} không kết thúc bằng _e2e")
     with session_scope() as session:
-        for model in TABLES:
-            session.execute(delete(model))
+        # Reversed sorted order deletes child tables before the tables they reference.
+        for table in reversed(Base.metadata.sorted_tables):
+            session.execute(delete(table))
 
 
 if __name__ == "__main__":

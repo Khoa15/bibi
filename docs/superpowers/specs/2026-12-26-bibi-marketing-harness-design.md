@@ -13,7 +13,7 @@
 4. Cấu trúc thư mục
 5. Cơ sở dữ liệu (ERD)
 6. Các giai đoạn, những gì không làm
-7. Chi tiết giai đoạn 1
+7. Chi tiết giai đoạn 1 và 2
 8. Giới hạn từ Facebook, kiểm tra Facebook sớm, kế hoạch App Review, an toàn
 
 ## Các quyết định đã chốt
@@ -845,6 +845,40 @@ Không có công cụ xóa, áp dụng hồ sơ, đọc key hay đổi cài đ�
 6. Claude không có quyền "đăng ngay", kể cả ở page tự động; lên lịch sớm nhất 30 phút sau.
 7. Ads chỉ dùng tổng budget, không dùng budget theo ngày.
 8. Bài lỡ giờ không tự đăng muộn.
+
+## Chi tiết giai đoạn 2: Nội dung
+
+### Kết quả bạn dùng được
+Trong mỗi sản phẩm có thêm bốn tab: **Ý tưởng**, **Chuỗi bài**, **Bài viết**, **Tài nguyên**. Bạn soạn bài có bản riêng cho từng fanpage, chọn câu mở đầu, gắn ảnh hoặc video, duyệt, rồi bấm "Chép nội dung" để tự đăng trong lúc chưa nối Facebook. Claude tạo và sửa được nháp qua MCP.
+
+### Các cách đã cân nhắc
+- **Chỗ đặt nội dung:** chọn đặt trong từng sản phẩm, vì bài, chuỗi, tài nguyên đều thuộc một sản phẩm. Trang chung cho mọi sản phẩm sẽ cần bộ lọc ở khắp nơi; lịch chung của mọi sản phẩm đã có ở GĐ3.
+- **Câu mở đầu:** chọn lưu riêng danh sách phương án và câu đã chọn; chữ cuối cùng là câu đã chọn, một dòng trống, rồi thân bài. Nếu viết thẳng vào thân bài thì đổi phương án phải sửa tay.
+- **Đọc file media:** chọn `ffprobe` cho cả ảnh lẫn video, vì GĐ3 và GĐ4 cũng cần nó. Thêm Pillow chỉ để đọc ảnh là thừa.
+
+### Quy tắc
+- **Bản cho fanpage:** fanpage phải đã gắn vào sản phẩm và chưa lưu trữ. Mỗi bài có tối đa một bản cho mỗi fanpage.
+- **Trạng thái ở GĐ2:** Nháp và Đã duyệt. Bạn bấm "Bỏ duyệt" để đưa về Nháp rồi mới sửa được; khi GĐ3 có gửi bài, việc này chỉ làm được trước lúc gửi. Claude không duyệt, không bỏ duyệt, không sửa bài đã duyệt, không lưu trữ và không xóa.
+- **Điều kiện duyệt:** có chữ; nếu có phương án mở đầu thì phải chọn một; bài chữ không có file; bài ảnh có 1 đến 10 ảnh và không có video; video và reel có đúng một video; tài nguyên đính kèm chưa lưu trữ. Chuẩn riêng của Facebook kiểm ở GĐ3.
+- **Chống ghi đè:** mỗi bản có `revision`, lưu hay duyệt phải gửi đúng số đang đọc, sai thì báo `draft_conflict` và chữ đang gõ không mất.
+- **Claude đổi danh sách câu mở đầu** mà câu bạn đã chọn không còn thì lựa chọn bị bỏ, bạn chọn lại. Claude không chọn thay bạn.
+- **Lịch sử sửa:** mỗi lần thân bài hoặc câu đã chọn đổi thì lưu một bản kèm người viết. "Dùng lại bản này" chỉ đưa chữ vào ô soạn, bấm Lưu mới ghi.
+- **Mẫu giọng văn:** từ các bản đã duyệt mới nhất của sản phẩm: bản Claude viết gần nhất (nếu có) và bản bạn duyệt.
+- **Trùng bài cũ:** so các cụm ba từ liền nhau, bỏ qua hoa thường và dấu câu, giống từ 50% trở lên thì cảnh báo. So với các bài khác của cùng sản phẩm, kể cả bài đã lưu trữ, không so giữa các bản của một bài.
+- **Tài nguyên:** nhận JPG, PNG, WebP (tối đa 30 MB) và MP4, MOV (tối đa 2 GB), kiểm bằng nội dung file chứ không theo đuôi. File nằm trong `storage/`, tên do app đặt. Chỉ lưu trữ, không xóa file.
+- **Lưu trữ:** ý tưởng, chuỗi, bài, tài nguyên lưu trữ rồi thì không sửa được cho tới khi khôi phục, và Claude không thấy.
+
+### MCP
+Ngoài tám công cụ đã định còn thêm `list_series` và `get_post`, vì Claude cần tìm chuỗi có sẵn và đọc chữ cùng `revision` trước khi sửa. `create_post` và `update_draft` trả kèm danh sách bài giống.
+
+### Khác với ERD dự kiến
+- Chưa tạo `ideas.trend_id` (GĐ6), `assets.media_job_id` (GĐ4), `post_variants.scheduled_at`, `fb_post_id`, `error` (GĐ3), vì chưa có gì dùng tới.
+- Thêm `archived_at` cho `ideas`, `series`, `posts`, `assets`; `audience` cho `series`; `chosen_hook` và `revision` cho `post_variants`; `chosen_hook` cho `post_revisions`; `original_name`, `mime`, `size_bytes` cho `assets`.
+
+### Xong khi
+1. Soạn tay được một chuỗi từ đầu tới cuối trên website.
+2. Claude lưu được chuỗi 10 bài nháp qua MCP, mỗi fanpage một bản.
+3. Claude không sửa được bài đã duyệt.
 
 ## Giới hạn từ Facebook ảnh hưởng thiết kế
 - **Lịch:** Facebook chỉ nhận lịch [từ 10 phút đến 30 ngày](https://developers.facebook.com/documentation/pages-api/posts). Bài xa hơn (tháng sau, năm sau) hiện trong app là "Dự kiến"; khi còn dưới 30 ngày, app gửi sang Facebook trong lần mở kế tiếp, nên bạn cần mở app ít nhất vài tuần một lần. Reels tối đa [30 bài/24 giờ](https://developers.facebook.com/docs/video-api/guides/reels-publishing).

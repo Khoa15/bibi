@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { WEB_URL } from "./lane";
 
-const LINK = "http://127.0.0.1:5174/settings";
+const LINK = `${WEB_URL}/settings`;
 
 async function createProduct(page: Page, name: string): Promise<void> {
   await page.goto("/products");

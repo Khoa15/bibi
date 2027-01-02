@@ -11,12 +11,14 @@ dependencies = [
     "cryptography",
     "pydantic-settings",
     "mcp>=2.4,<3",
+    "python-multipart",
 ]
 
 [dependency-groups]
 dev = [
     "pytest",
     "httpx",
+    "pillow",
 ]
 
 [tool.uv]

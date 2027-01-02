@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     db_password: str
     api_port: int = 8000
     web_port: int = 5173
+    storage_dir: Path = ENV_FILE.parent / "storage"
 
     def database_url(self) -> URL:
         return URL.create(

@@ -9,7 +9,18 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from bibi.api import activity, fanpages, health_router, mcp_config, products, profiles
+from bibi.api import (
+    activity,
+    assets,
+    fanpages,
+    health_router,
+    ideas,
+    mcp_config,
+    posts,
+    products,
+    profiles,
+    series,
+)
 from bibi.config import get_settings
 from bibi.errors import AppError, from_db_error, validation_error
 from bibi.schemas import ErrorResponse
@@ -109,7 +120,17 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(health_router)
-    for module in (products, profiles, fanpages, activity, mcp_config):
+    for module in (
+        products,
+        profiles,
+        fanpages,
+        ideas,
+        series,
+        posts,
+        assets,
+        activity,
+        mcp_config,
+    ):
         app.include_router(module.router)
 
     app.add_exception_handler(AppError, app_error_handler)
