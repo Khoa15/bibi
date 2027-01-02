@@ -128,3 +128,20 @@ export function rowErrors(fields: Record<string, string>, rows: number[]): Recor
   }
   return mapped;
 }
+
+export type DiffPart = "type" | "hooks" | "assets";
+export const DIFF_TEXT: Record<DiffPart, string> = { type: "loại bài", hooks: "câu mở đầu", assets: "tài nguyên" };
+
+function sameList<T>(a: T[], b: T[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+// The parts whose saved values differ from the server's version, in a fixed order. Blank hooks are not saved, so they are not compared.
+export function differencesOf(form: VariantForm, server: VariantOut): DiffPart[] {
+  const saved = updateOf(form, 0);
+  const parts: DiffPart[] = [];
+  if (saved.type !== server.type) parts.push("type");
+  if (!sameList(saved.hooks, server.hooks) || saved.chosen_hook !== server.chosen_hook) parts.push("hooks");
+  if (!sameList(saved.asset_ids, server.assets.map((asset) => asset.id))) parts.push("assets");
+  return parts;
+}

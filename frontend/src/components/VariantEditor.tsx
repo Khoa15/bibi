@@ -307,6 +307,7 @@ export function VariantEditor({
     ...(activeAssets ?? []).map((asset) => [asset.id, asset] as const),
     ...variant.assets.map((asset) => [asset.id, asset] as const),
   ]);
+  const assetNames = new Map<number, string>([...assetById].map(([id, asset]) => [id, asset.original_name] as const));
 
   return (
     <section ref={rootRef} className="variant-editor" aria-label={`Bản cho ${variant.fanpage.name}`}>
@@ -316,6 +317,7 @@ export function VariantEditor({
         <VariantConflict
           conflict={conflict}
           form={form}
+          assetNames={assetNames}
           asking={asking}
           busy={busy}
           locked={locked}

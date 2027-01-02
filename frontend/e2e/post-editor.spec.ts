@@ -1,6 +1,6 @@
 import { setTable } from "./dbfault";
 import { expect, test } from "./fixtures";
-import { openSession } from "./mcp";
+import { openSession, type McpSession } from "./mcp";
 import { approveByApi, createPost, fillField, openPost, pageIdOf, pickOption, productWithPages, SITE, uploadPhoto, type Variant } from "./posts-helpers";
 
 test("sửa tiêu đề và chuỗi của bài, nút lưu chỉ bật khi có thay đổi", async ({ page }) => {
@@ -704,6 +704,141 @@ test("server báo lỗi câu mở đầu: lỗi nằm đúng dòng trên màn h�
 
     await expect(page.getByText(/Câu mở đầu 3:/)).toBeVisible();
     await expect(page.getByText(/Câu mở đầu 2:/)).toHaveCount(0);
+  } finally {
+    await mcp.close();
+  }
+});
+
+// The id of a linked fanpage by its name, so a test can pick the one that sorts first.
+async function pageIdNamed(mcp: McpSession, productId: number, name: string): Promise<number> {
+  const product = (await mcp.call("get_product", { product_id: productId })) as {
+    fanpages: { fanpage: { id: number; name: string } }[];
+  };
+  const found = product.fanpages.find((link) => link.fanpage.name === name);
+  if (found === undefined) throw new Error(`không có fanpage ${name}`);
+  return found.fanpage.id;
+}
+
+test("thêm bản có tên đứng trước: chữ đang gõ còn nguyên, hỏi trước khi rời bản đang mở", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm thêm bản trước");
+    const post = await createPost(mcp, productId, "Bài thêm bản trước", [
+      { fanpage_id: await pageIdNamed(mcp, productId, "Trang B"), body: "Bản B gốc" },
+    ]);
+    await openPost(page, productId, post.id);
+    await fillField(page, "variant-body", "Chữ đang gõ dở");
+    await pickOption(page, "variant-add-page", "Trang A");
+    await page.getByTestId("variant-add-submit").click();
+
+    await expect(page.getByTestId("post-leave-stay")).toBeVisible();
+    await page.getByTestId("post-leave-stay").click();
+    await expect(page.getByTestId("variant-body")).toHaveValue("Chữ đang gõ dở");
+    await expect(page).toHaveURL(new RegExp(`/posts/${post.id}$`));
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("tab khác thêm bản qua API khi đang gõ: làm mới trang không mất chữ đang gõ", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm bản từ API");
+    const post = await createPost(mcp, productId, "Bài bản từ API", [
+      { fanpage_id: await pageIdNamed(mcp, productId, "Trang B"), body: "Bản B gốc" },
+    ]);
+    await openPost(page, productId, post.id);
+    await fillField(page, "variant-body", "Chữ đang gõ khi Claude thêm");
+    const added = await page.request.post(`/api/posts/${post.id}/variants`, {
+      data: { fanpage_id: await pageIdNamed(mcp, productId, "Trang A"), copy_from: null },
+    });
+    expect(added.ok()).toBe(true);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+
+    await expect(page.getByTestId("post-variant-tab").first()).toContainText("Trang A");
+    await expect(page.getByTestId("variant-body")).toHaveValue("Chữ đang gõ khi Claude thêm");
+    await expect(page.getByTestId("post-leave-stay")).toBeHidden();
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("Claude chỉ đổi câu mở đầu khi người dùng đang gõ chữ: báo đúng phần đã đổi ngay, xem được bản mới", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm đổi câu mở đầu");
+    const post = await createPost(mcp, productId, "Bài đổi câu mở đầu", [
+      { fanpage_id: await pageIdNamed(mcp, productId, "Trang B"), body: "Bản gốc", hooks: ["Câu cũ"] },
+    ]);
+    await openPost(page, productId, post.id);
+    await fillField(page, "variant-body", "Chữ tôi đang gõ");
+
+    const current = (await mcp.call("get_post", { post_id: post.id })) as { variants: { id: number; revision: number }[] };
+    await mcp.call("update_draft", {
+      variant_id: current.variants[0].id,
+      revision: current.variants[0].revision,
+      hooks: ["Câu mới một", "Câu mới hai"],
+    });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+
+    await expect(page.getByText("Bản mới khác ở: câu mở đầu", { exact: true })).toBeVisible();
+    await page.getByTestId("conflict-view-latest").click();
+    await expect(page.locator(".compare > div").nth(0)).toContainText("Câu cũ");
+    await expect(page.locator(".compare > div").nth(1)).toContainText("Câu mới một");
+    await expect(page.locator(".compare > div").nth(1)).toContainText("Câu mới hai");
+    await expect(page.getByTestId("variant-body")).toHaveValue("Chữ tôi đang gõ");
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("Claude đổi loại bài và tài nguyên khi người dùng đang gõ: chỉ liệt kê phần đã đổi", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm đổi loại và ảnh");
+    const post = await createPost(mcp, productId, "Bài đổi loại và ảnh", [
+      { fanpage_id: await pageIdNamed(mcp, productId, "Trang B"), body: "Bản gốc", hooks: ["Câu giữ nguyên"] },
+    ]);
+    await openPost(page, productId, post.id);
+    await fillField(page, "variant-body", "Chữ tôi đang gõ");
+    const assetId = await uploadPhoto(page, productId);
+
+    const current = (await mcp.call("get_post", { post_id: post.id })) as { variants: { id: number; revision: number }[] };
+    await mcp.call("update_draft", {
+      variant_id: current.variants[0].id,
+      revision: current.variants[0].revision,
+      type: "photo",
+      asset_ids: [assetId],
+    });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+
+    await expect(page.getByText("Bản mới khác ở: loại bài, tài nguyên", { exact: true })).toBeVisible();
+    await page.getByTestId("conflict-view-latest").click();
+    await expect(page.locator(".compare > div").nth(0)).toContainText("Loại bài: Chữ");
+    await expect(page.locator(".compare > div").nth(1)).toContainText("Loại bài: Ảnh");
+    await expect(page.locator(".compare > div").nth(1)).toContainText("Tài nguyên:");
+    // Equal parts are not listed on either side.
+    await expect(page.locator(".compare")).not.toContainText("Câu mở đầu");
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("Back về bản không có ?ban: hiện bản đầu tiên, không giữ bản đang mở ở tab khác", async ({ page }) => {
+  const mcp = await openSession();
+  try {
+    const productId = await productWithPages(mcp, "Sản phẩm Back");
+    const post = await createPost(mcp, productId, "Bài Back", [
+      { fanpage_id: await pageIdNamed(mcp, productId, "Trang B"), body: "Bản B" },
+      { fanpage_id: await pageIdNamed(mcp, productId, "Trang A"), body: "Bản A" },
+    ]);
+    await openPost(page, productId, post.id);
+    await expect(page.locator("section.variant-editor")).toHaveAttribute("aria-label", "Bản cho Trang A");
+    await page.getByTestId("post-variant-tab").nth(1).click();
+    await expect(page.locator("section.variant-editor")).toHaveAttribute("aria-label", "Bản cho Trang B");
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/posts/${post.id}$`));
+    await expect(page.locator("section.variant-editor")).toHaveAttribute("aria-label", "Bản cho Trang A");
   } finally {
     await mcp.close();
   }

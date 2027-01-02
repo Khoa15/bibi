@@ -179,7 +179,8 @@ function PostEditorView() {
   const [addFrom, setAddFrom] = useState("");
   const dialogRef = useRef<HTMLDialogElement>(null);
   // The variant on screen last time, and the ids this person removed, so a vanished one can be told apart.
-  const lastShown = useRef<VariantOut | null>(null);
+  // The key of the history entry it was shown at: a new navigation (Back, tab, link) does not keep it.
+  const lastShown = useRef<{ variant: VariantOut; navigation: string } | null>(null);
   const removedIds = useRef(new Set<number>());
   const dirty = metaDirty || variantDirty;
   // Read by the blocker at navigation time, so a confirmed removal can leave without the question.
@@ -257,14 +258,18 @@ function PostEditorView() {
 
   // The variant in the URL; a wrong or missing id opens the first one.
   // A variant that disappeared while open (not removed here) stays on screen with its typed text, marked gone.
+  // A version added or renamed elsewhere can change the order, so the one on screen is kept by id, not by position.
   const wanted = Number(params.get("ban"));
   const fromUrl = data.variants.find((item) => item.id === wanted) ?? null;
   const last = lastShown.current;
-  const vanished =
-    fromUrl === null && last !== null && !removedIds.current.has(last.id) && !data.variants.some((item) => item.id === last.id);
-  const shown: VariantOut | null = fromUrl ?? (vanished ? last : (data.variants[0] ?? null));
+  const sameNavigation = last !== null && last.navigation === location.key;
+  const lastRemoved = sameNavigation && removedIds.current.has(last.variant.id);
+  const kept = sameNavigation && !lastRemoved ? (data.variants.find((item) => item.id === last.variant.id) ?? null) : null;
+  const vanished = fromUrl === null && sameNavigation && !lastRemoved && kept === null;
+  const shown: VariantOut | null =
+    fromUrl ?? kept ?? (vanished && last !== null ? last.variant : (data.variants[0] ?? null));
   const gone = vanished;
-  if (shown !== null && !gone) lastShown.current = shown;
+  if (shown !== null && !gone) lastShown.current = { variant: shown, navigation: location.key };
 
   const linkedPages = (links.data ?? []).filter(
     (link) => link.fanpage.archived_at === null && !data.variants.some((variant) => variant.fanpage.id === link.fanpage.id),
