@@ -98,4 +98,4 @@ docker compose -f compose.yaml down -v
 ./dev test
 ```
 
-Lệnh cần MySQL, nên tự chạy `./dev db` trước.
+Lệnh cần MySQL, nên tự bật MySQL trước, không đụng tới database `bibi`.
