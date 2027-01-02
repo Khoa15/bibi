@@ -1,7 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request as PlaywrightRequest } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { callTool } from "./mcp";
-import { clipMov, clipMp4, heavyClips, notMedia, photoJpg, photoPng } from "./media";
+import { clipMov, clipMp4, heavyClip, notMedia, photoJpg, photoPng, waitingPhotos } from "./media";
 
 const EMPTY_ACTIVE = "Chưa có tài nguyên nào. Tải ảnh hoặc video lên để bắt đầu.";
 const EMPTY_ARCHIVED = "Chưa có tài nguyên nào được lưu trữ.";
@@ -134,11 +134,14 @@ test("sản phẩm đã lưu trữ khóa tải lên, sửa thẻ và lưu trữ 
   await expect(cardOf(page, "bien-bao.png").getByTestId("asset-row-archive")).toBeDisabled();
 });
 
-test("đang tải file thì rời trang phải hỏi: Ở lại giữ trang, Rời trang thì đi", async ({ page }) => {
+test("đang tải file thì rời trang phải hỏi: Ở lại giữ trang; Rời trang thì dừng, file chưa gửi không vào thư viện", async ({ page }) => {
   const id = await productId("Sản phẩm đang tải");
   await page.goto(`/products/${id}/assets`);
-  await chooseFiles(page, heavyClips());
-  await expect(lineOf(page, "nang-1.mp4").getByText("Đang tải lên")).toBeVisible();
+  await chooseFiles(page, [heavyClip(), ...waitingPhotos()]);
+  await expect(lineOf(page, "nang.mp4").getByText("Đang tải lên")).toBeVisible();
+  for (const name of ["cho-1.png", "cho-2.png"]) {
+    await expect(lineOf(page, name).getByText("Đang chờ")).toBeVisible();
+  }
 
   await page.getByTestId("nav-activity").click();
   await expect(page.getByTestId("asset-leave-stay")).toBeVisible();
@@ -146,8 +149,28 @@ test("đang tải file thì rời trang phải hỏi: Ở lại giữ trang, R�
   await expect(page).toHaveURL(new RegExp(`/products/${id}/assets$`));
   await expect(page.getByTestId("asset-leave-stay")).toBeHidden();
 
+  // The request that was already sent may finish or be cut off; wait until it has ended either way.
+  const isAssetPost = (request: PlaywrightRequest) =>
+    request.method() === "POST" && /\/api\/products\/\d+\/assets$/.test(new URL(request.url()).pathname);
+  for (const name of ["cho-1.png", "cho-2.png"]) {
+    await expect(lineOf(page, name).getByText("Đang chờ")).toBeVisible();
+  }
+  const finished = page.waitForEvent("requestfinished", isAssetPost).catch(() => undefined);
+  const failed = page.waitForEvent("requestfailed", isAssetPost).catch(() => undefined);
   await page.getByTestId("nav-activity").click();
   await expect(page.getByTestId("asset-leave-discard")).toBeVisible();
   await page.getByTestId("asset-leave-discard").click();
   await expect(page).toHaveURL(/\/activity$/);
+  await Promise.race([finished, failed]);
+
+  // Going back is in-app, so a stopped loop cannot be hidden by a reload. A new small upload,
+  // which only finishes after the old queue would have sent its files, shows what the library holds.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/products/${id}/assets$`));
+  await expect(page.getByTestId("asset-upload-input")).toBeVisible();
+  await chooseFiles(page, [photoJpg()]);
+  await expect(lineOf(page, "cay-xanh.jpg").getByText("Đã tải lên")).toBeVisible();
+  for (const name of ["cho-1.png", "cho-2.png"]) {
+    await expect(cardOf(page, name)).toHaveCount(0);
+  }
 });

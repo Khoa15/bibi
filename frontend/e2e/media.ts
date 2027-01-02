@@ -43,16 +43,19 @@ export function clipMov(): string {
   ]);
 }
 
-// A clip big enough that its upload takes a moment, so the page is still sending when a test leaves it.
-// Four copies, so the queue still has waiting files after the first one starts.
-export function heavyClips(): string[] {
-  const source = make("nang.mp4", (output) => [
-    "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30", "-t", "4",
-    "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "100M", "-pix_fmt", "yuv420p", output,
+// Noise keeps the file large (about 250 MB), so the upload takes a moment and the page is still sending when a test leaves it.
+export function heavyClip(): string {
+  return make("nang.mp4", (output) => [
+    "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30,noise=alls=100:allf=t+u", "-t", "8",
+    "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "200M", "-pix_fmt", "yuv420p", output,
   ]);
-  return [1, 2, 3, 4].map((index) => {
-    const copy = path.join(mediaDir(), `nang-${index}.mp4`);
-    if (!existsSync(copy)) copyFileSync(source, copy);
+}
+
+// Two small photos that wait in the queue behind the heavy clip; they upload in milliseconds once started.
+export function waitingPhotos(): string[] {
+  return [1, 2].map((index) => {
+    const copy = path.join(mediaDir(), `cho-${index}.png`);
+    if (!existsSync(copy)) copyFileSync(photoPng(), copy);
     return copy;
   });
 }

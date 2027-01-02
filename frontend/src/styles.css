@@ -696,3 +696,62 @@ textarea[readonly] {
   padding-left: var(--space-3);
   color: var(--muted);
 }
+
+@media (max-width: 720px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: var(--space-2);
+  }
+
+  .brand {
+    margin-bottom: var(--space-1);
+  }
+
+  .sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    padding: 0;
+  }
+
+  .sidebar-products {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0;
+    max-height: none;
+  }
+
+  .sidebar-products a {
+    max-width: 12rem;
+  }
+
+  .content {
+    padding: var(--space-2);
+  }
+
+  button {
+    white-space: nowrap;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  .item-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .item-row > * {
+    flex: 0 0 auto;
+  }
+}

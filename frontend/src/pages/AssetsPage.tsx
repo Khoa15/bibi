@@ -77,6 +77,10 @@ export function AssetsPage() {
   const [editTags, setEditTags] = useState("");
   const nextKey = useRef(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // The batch being sent. Leaving the page aborts it, so files still waiting never reach the library.
+  const batch = useRef<AbortController | null>(null);
+
+  useEffect(() => () => batch.current?.abort(), []);
 
   const assets = useQuery({
     queryKey: ["product", id, "assets", showArchived ? "archived" : "active", typeFilter, tagFilter],
@@ -130,19 +134,22 @@ export function AssetsPage() {
   }
 
   // One file after another, so each line reports on its own and one failure does not stop the rest.
-  async function uploadAll(items: Upload[]) {
+  async function uploadAll(items: Upload[], signal: AbortSignal) {
     for (const item of items) {
+      if (signal.aborted) return;
       setStatus(item.key, "sending");
       try {
         await unwrap(
           api.POST("/api/products/{product_id}/assets", {
             params: { path: { product_id: id } },
+            signal,
             ...uploadRequest(item.file),
           }),
         );
         setStatus(item.key, "done");
         void refresh();
       } catch (error) {
+        if (signal.aborted) return;
         setStatus(item.key, "error", messageOf(error));
       }
     }
@@ -159,7 +166,9 @@ export function AssetsPage() {
       message: "",
     }));
     setUploads((prev) => [...prev, ...items]);
-    void uploadAll(items);
+    const controller = new AbortController();
+    batch.current = controller;
+    void uploadAll(items, controller.signal);
   }
 
   function clearFinished() {
