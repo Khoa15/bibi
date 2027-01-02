@@ -27,12 +27,16 @@ async function createProduct(page: Page, name: string): Promise<number> {
 
 async function typeIn(page: Page, testid: string, text: string, index = 0): Promise<void> {
   const field = page.getByTestId(testid).nth(index);
+  // Fields are read-only while a save is running; typing then would lose the first letters.
+  await expect(field).toBeEditable();
   await field.click();
   await field.pressSequentially(text);
 }
 
 async function retype(page: Page, testid: string, text: string, index = 0): Promise<void> {
   const field = page.getByTestId(testid).nth(index);
+  // Fields are read-only while a save is running; typing then would lose the first letters.
+  await expect(field).toBeEditable();
   await field.click();
   await field.press("ControlOrMeta+A");
   await field.pressSequentially(text);
