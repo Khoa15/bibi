@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { api, messageOf, unwrap } from "../api/client";
 import type { components } from "../api/schema";
 import { FormField, focusFirstError, splitError, type FieldErrors } from "../components/FormField";
@@ -26,6 +26,7 @@ const BLANK: Draft = { content: "", url: "" };
 export function IdeasPage() {
   const id = Number(useParams().id);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const product = useQuery(productQuery(id));
   const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -269,6 +270,16 @@ export function IdeasPage() {
                   )}
                 </div>
                 <div className="actions">
+                  {!isArchived && (
+                    <button
+                      type="button"
+                      data-testid="idea-row-write"
+                      disabled={productArchived}
+                      onClick={() => navigate(`/products/${id}/posts?idea=${idea.id}`)}
+                    >
+                      Viết bài
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="secondary"

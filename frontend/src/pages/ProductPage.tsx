@@ -244,6 +244,9 @@ function ProductView({ id }: { id: number }) {
         <NavLink to={`/products/${id}/series`} data-testid="product-tab-series">
           Chuỗi bài
         </NavLink>
+        <NavLink to={`/products/${id}/posts`} data-testid="product-tab-posts">
+          Bài viết
+        </NavLink>
         <NavLink to={`/products/${id}/assets`} data-testid="product-tab-assets">
           Tài nguyên
         </NavLink>

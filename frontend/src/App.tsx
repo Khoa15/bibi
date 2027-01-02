@@ -9,6 +9,8 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProductFanpages } from "./components/ProductFanpages";
 import { ProfileEditor } from "./components/ProfileEditor";
 import { ProfileHistory } from "./components/ProfileHistory";
+import { PostEditorPage } from "./pages/PostEditorPage";
+import { PostsPage } from "./pages/PostsPage";
 import { ProductPage } from "./pages/ProductPage";
 import { ProductsPage } from "./pages/ProductsPage";
 import { SeriesDetailPage, SeriesPage } from "./pages/SeriesPage";
@@ -47,6 +49,8 @@ const router = createBrowserRouter([
           { path: "ideas", element: <IdeasPage /> },
           { path: "series", element: <SeriesPage /> },
           { path: "series/:seriesId", element: <SeriesDetailPage /> },
+          { path: "posts", element: <PostsPage /> },
+          { path: "posts/:postId", element: <PostEditorPage /> },
           { path: "assets", element: <AssetsPage /> },
         ],
       },

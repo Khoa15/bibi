@@ -548,6 +548,9 @@ export function SeriesDetailPage() {
                 )}
               </div>
               <div className="actions">
+                <Link to={`/products/${id}/posts/${post.id}`} data-testid="series-post-open">
+                  Mở bài
+                </Link>
                 <button
                   type="button"
                   className="secondary"
